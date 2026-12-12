@@ -1,7 +1,7 @@
 /* دفتر عملائي — service worker: يخلي التطبيق يفتح ويشتغل من غير نت */
 'use strict';
 
-const VERSION = 'dafr-v1';
+const VERSION = 'dafr-v2';
 const SHELL = [
   './',
   './index.html',
