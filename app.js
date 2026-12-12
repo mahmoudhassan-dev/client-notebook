@@ -7,6 +7,8 @@
 const STORE_KEY = 'clients.v1';
 const SHEET_KEY = 'sheet.v1';
 const INSTALL_KEY = 'install.hidden.v1';
+const TASKS_KEY = 'tasks.v1';
+const TASKS_LOG_KEY = 'tasklog.v1';
 
 const STATUS_ORDER = ['new', 'contacted', 'offer', 'booked', 'lost'];
 const STATUS_LABEL = {
@@ -28,6 +30,7 @@ const ICON = {
   pencil: SVG_OPEN + '<path d="M4 20h4l10-10a2.5 2.5 0 0 0-3.5-3.5L4.5 16.5 4 20Z"/></svg>',
   calendar: SVG_OPEN + '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg>',
   check: SVG_OPEN + '<path d="M5 12.5 10 17.5 19.5 7"/></svg>',
+  xmark: SVG_OPEN + '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
   alert: SVG_OPEN + '<path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg>',
   back: SVG_OPEN + '<path d="M9 5l7 7-7 7"/></svg>',
   download: SVG_OPEN + '<path d="M12 4v10M8 10.5l4 4 4-4M5 19.5h14"/></svg>',
@@ -434,6 +437,132 @@ function loadSheet() {
   return raw && typeof raw === 'object' ? Object.assign({}, EMPTY_SHEET, raw) : Object.assign({}, EMPTY_SHEET);
 }
 
+/* ---------- المهام اليومية ---------- */
+
+const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+const WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5];
+const DAY_NAME = ['الأحد', 'الاتنين', 'التلات', 'الأربع', 'الخميس', 'الجمعة', 'السبت'];
+const DAY_SHORT = ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'];
+const DEFAULT_TASKS = ['أذكار الصباح', 'أذكار المساء', 'قراءة سورة البقرة'];
+
+function newTask() {
+  return { id: '', name: '', days: ALL_DAYS.slice(), created: today() };
+}
+
+function cleanTask(raw, index) {
+  const row = raw && typeof raw === 'object' ? raw : {};
+  const days = Array.isArray(row.days)
+    ? Array.from(new Set(row.days.map((day) => Number(day)).filter((day) => day >= 0 && day <= 6)))
+    : [];
+  return {
+    id: text(row.id, 60) || 't-restored-' + Date.now().toString(36) + '-' + index,
+    name: text(row.name, 80),
+    days: days.length ? days.sort() : ALL_DAYS.slice(),
+    created: text(row.created, 10) || today()
+  };
+}
+
+function loadTasks() {
+  let raw = null;
+  try { raw = localStorage.getItem(TASKS_KEY); } catch (error) { raw = null; }
+  if (raw == null) {
+    const seeded = DEFAULT_TASKS.map((name, index) => ({ id: 't-seed-' + index, name: name, days: ALL_DAYS.slice(), created: today() }));
+    writeStore(TASKS_KEY, seeded);
+    return seeded;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(cleanTask).filter((task) => task.name) : [];
+  } catch (error) {
+    return [];
+  }
+}
+
+function loadTaskLog() {
+  const raw = readStore(TASKS_LOG_KEY, null);
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+function dayOf(iso) {
+  const value = new Date(iso + 'T00:00:00');
+  return Number.isNaN(value.getTime()) ? -1 : value.getDay();
+}
+
+function isScheduled(task, iso) {
+  return task.days.indexOf(dayOf(iso)) !== -1;
+}
+
+function markOf(taskId, iso) {
+  const day = log[iso];
+  if (!day) return '';
+  return day[taskId] === 'done' ? 'done' : day[taskId] === 'missed' ? 'missed' : '';
+}
+
+function setMark(taskId, iso, value) {
+  const day = Object.assign({}, log[iso] || {});
+  if (value) day[taskId] = value; else delete day[taskId];
+  const next = Object.assign({}, log);
+  if (Object.keys(day).length) next[iso] = day; else delete next[iso];
+  log = next;
+  writeStore(TASKS_LOG_KEY, log);
+}
+
+function startOfWeek() {
+  const base = new Date(today() + 'T00:00:00');
+  base.setDate(base.getDate() - ((base.getDay() + 1) % 7));
+  return base;
+}
+
+function weekDates() {
+  const base = startOfWeek();
+  const list = [];
+  for (let i = 0; i < 7; i += 1) {
+    const day = new Date(base);
+    day.setDate(base.getDate() + i);
+    list.push(dateStr(day));
+  }
+  return list;
+}
+
+function streakOf(task) {
+  const todayIso = today();
+  let count = 0;
+  if (isScheduled(task, todayIso) && todayIso >= task.created) {
+    const now = markOf(task.id, todayIso);
+    if (now === 'missed') return 0;
+    if (now === 'done') count += 1;
+  }
+  const cursor = new Date(todayIso + 'T00:00:00');
+  for (let i = 1; i < 400; i += 1) {
+    const day = new Date(cursor);
+    day.setDate(cursor.getDate() - i);
+    const iso = dateStr(day);
+    if (iso < task.created) break;
+    if (!isScheduled(task, iso)) continue;
+    if (markOf(task.id, iso) === 'done') count += 1;
+    else break;
+  }
+  return count;
+}
+
+function streakLabel(n) {
+  if (n === 0) return 'لسه مفيش سلسلة';
+  if (n === 1) return 'يوم ورا بعض';
+  if (n === 2) return 'يومين ورا بعض';
+  if (n <= 10) return n + ' أيام ورا بعض';
+  return n + ' يوم ورا بعض';
+}
+
+function todayTasks() {
+  const iso = today();
+  return tasks.filter((task) => isScheduled(task, iso) && iso >= task.created);
+}
+
+function tasksDoneToday() {
+  const iso = today();
+  return todayTasks().filter((task) => markOf(task.id, iso) === 'done').length;
+}
+
 /* ---------- الحالة ---------- */
 
 let clients = loadClients();
@@ -458,6 +587,15 @@ let sheetInput = sheet.url || '';
 let pulling = false;
 let installEvent = null;
 let installDismissed = readStore(INSTALL_KEY, false) === true;
+
+let tasks = loadTasks();
+let log = loadTaskLog();
+let taskDraft = null;
+let taskDraftIsNew = true;
+let taskError = '';
+let taskConfirmDelete = false;
+let dayStamp = today();
+let updateReady = false;
 
 const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 
@@ -591,8 +729,16 @@ function headerHTML() {
   const dateLabel = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   return '<header class="nb-head">'
     + '<div><h1 class="nb-title">دفتر عملائي</h1><p class="nb-date">' + esc(dateLabel) + '</p></div>'
-    + '<button type="button" class="nb-add" data-action="add" aria-label="عميل جديد" title="عميل جديد">' + ICON.plus + '</button>'
+    + '<button type="button" class="nb-add" data-action="' + (tab === 'tasks' ? 'task-add' : 'add') + '" aria-label="' + (tab === 'tasks' ? 'مهمة جديدة' : 'عميل جديد') + '" title="' + (tab === 'tasks' ? 'مهمة جديدة' : 'عميل جديد') + '">' + ICON.plus + '</button>'
     + '</header>';
+}
+
+function updateHTML() {
+  if (!updateReady) return '';
+  return '<div class="nb-update" role="status">'
+    + '<div><b>فيه تحديث جديد للدفتر</b><p>افتحه تاني عشان تلاقي تاب «يومي» جواه.</p></div>'
+    + '<button type="button" class="nb-update-btn" data-action="reload">حدّث</button>'
+    + '</div>';
 }
 
 function installHTML() {
@@ -616,15 +762,17 @@ function statsHTML() {
 
 function tabsHTML() {
   const dueCount = clients.filter(isDue).length;
+  const tasksLeft = Math.max(0, todayTasks().length - tasksDoneToday());
   const tabs = [
     { id: 'today', label: 'النهاردة', badge: dueCount },
+    { id: 'tasks', label: 'يومي', badge: tasksLeft },
     { id: 'all', label: 'العملاء', badge: 0 },
     { id: 'import', label: 'استيراد', badge: 0 },
     { id: 'backup', label: 'النسخة', badge: 0 }
   ];
   return '<nav class="nb-tabs" role="tablist" aria-label="أقسام الدفتر">'
     + tabs.map((item) => '<button type="button" class="nb-tab" role="tab" data-action="tab" data-tab="' + item.id + '" aria-selected="' + (tab === item.id ? 'true' : 'false') + '">'
-      + item.label + (item.badge ? '<span class="nb-count">' + item.badge + '</span>' : '') + '</button>').join('')
+      + item.label + (item.badge ? '<span class="nb-count' + (item.id === 'tasks' ? ' is-soft' : '') + '">' + item.badge + '</span>' : '') + '</button>').join('')
     + '</nav>';
 }
 
@@ -707,9 +855,9 @@ function importViewHTML() {
 }
 
 function backupViewHTML() {
-  const backupText = JSON.stringify(clients);
+  const backupText = backupJSON();
   return '<section class="nb-view">'
-    + '<div class="nb-viewhead"><h2 class="nb-viewtitle">نسخة احتياطية</h2><span class="nb-viewmeta">' + countLabel(clients.length) + '</span></div>'
+    + '<div class="nb-viewhead"><h2 class="nb-viewtitle">نسخة احتياطية</h2><span class="nb-viewmeta">' + countLabel(clients.length) + ' · ' + tasks.length + ' مهمة</span></div>'
     + '<p class="nb-note">خد نسخة من وقت للتاني، وابعت النص لنفسك على واتساب. لو غيّرت الموبايل ارجعها من هنا.</p>'
     + '<div class="nb-form-actions">'
     + '<button type="button" class="nb-secondary" data-action="backup-toggle">' + (showBackup ? 'اقفل النسخة' : 'اعمل نسخة احتياطية') + '</button>'
@@ -749,16 +897,120 @@ function backupViewHTML() {
     + '</section>';
 }
 
+/* ---------- تاب يومي ---------- */
+
+function weekHTML(task) {
+  const iso = today();
+  return '<div class="nb-week">' + weekDates().map((date) => {
+    const scheduled = isScheduled(task, date) && date >= task.created;
+    const mark = markOf(task.id, date);
+    const now = date === iso;
+    const state = mark === 'done' ? 'done'
+      : mark === 'missed' ? 'missed'
+        : !scheduled ? 'off'
+          : now ? 'open'
+            : date > iso ? 'next' : 'void';
+    const glyph = state === 'done' ? ICON.check : state === 'missed' ? ICON.xmark : state === 'void' ? '·' : '';
+    return '<span class="nb-day is-' + state + (now ? ' is-now' : '') + '">'
+      + '<i class="nb-day-w">' + DAY_SHORT[dayOf(date)] + '</i>'
+      + '<i class="nb-day-m">' + glyph + '</i></span>';
+  }).join('') + '</div>';
+}
+
+function taskCard(task) {
+  const iso = today();
+  const mark = markOf(task.id, iso);
+  const streak = streakOf(task);
+  const scheduledToday = isScheduled(task, iso) && iso >= task.created;
+  return '<article class="nb-card nb-task">'
+    + '<div class="nb-card-head">'
+    + '<button type="button" class="nb-name" data-action="task-edit" data-id="' + esc(task.id) + '" title="تعديل المهمة">' + esc(task.name) + '</button>'
+    + '<span class="nb-streak' + (streak ? '' : ' is-zero') + '">' + esc(streakLabel(streak)) + '</span>'
+    + '</div>'
+    + weekHTML(task)
+    + (scheduledToday ? '' : '<p class="nb-task-note">مش من ضمن مهام النهاردة</p>')
+    + '<div class="nb-task-actions">'
+    + '<button type="button" class="nb-mark is-done" data-action="task-mark" data-id="' + esc(task.id) + '" data-value="done" aria-pressed="' + (mark === 'done' ? 'true' : 'false') + '">' + ICON.check + 'عملتها</button>'
+    + '<button type="button" class="nb-mark is-miss" data-action="task-mark" data-id="' + esc(task.id) + '" data-value="missed" aria-pressed="' + (mark === 'missed' ? 'true' : 'false') + '">' + ICON.xmark + 'فاتت</button>'
+    + '</div>'
+    + '</article>';
+}
+
+function tasksViewHTML() {
+  if (tasks.length === 0) {
+    return '<section class="nb-view">' + emptyHTML(
+      'مفيش مهام لسه',
+      'ضيف المهام اللي عايز تعملها كل يوم، وأشّر عليها كل يوم تعملها.',
+      '<button type="button" class="nb-primary nb-inline" data-action="task-add">' + ICON.plus + 'أضف مهمة</button>'
+    ) + '</section>';
+  }
+  const due = todayTasks().length;
+  const done = tasksDoneToday();
+  return '<section class="nb-view">'
+    + '<div class="nb-viewhead"><h2 class="nb-viewtitle">مهام النهاردة</h2><span class="nb-viewmeta">' + done + ' من ' + due + '</span></div>'
+    + '<div class="nb-list">' + tasks.map(taskCard).join('') + '</div>'
+    + '<button type="button" class="nb-addrow" data-action="task-add">' + ICON.plus + 'مهمة جديدة</button>'
+    + '<p class="nb-hint">اليوم بيبدأ من جديد بعد نص الليل، وعلامات الأيام اللي فاتت بتفضل محفوظة.</p>'
+    + '</section>';
+}
+
+function taskStatsHTML() {
+  const due = todayTasks().length;
+  const done = tasksDoneToday();
+  const left = Math.max(0, due - done);
+  const best = tasks.reduce((max, task) => Math.max(max, streakOf(task)), 0);
+  return '<section class="nb-stats">'
+    + '<div class="nb-stat' + (done ? ' is-today' : '') + '"><span class="nb-stat-n">' + done + '</span><span class="nb-stat-l">خلصتوا النهاردة</span></div>'
+    + '<div class="nb-stat' + (left ? ' is-late' : '') + '"><span class="nb-stat-n">' + left + '</span><span class="nb-stat-l">فاضل النهاردة</span></div>'
+    + '<div class="nb-stat"><span class="nb-stat-n">' + best + '</span><span class="nb-stat-l">أطول سلسلة</span></div>'
+    + '</section>';
+}
+
+function taskFormHTML() {
+  const d = taskDraft;
+  const all = d.days.length === ALL_DAYS.length;
+  return '<div class="nb-form" id="nb-form">'
+    + '<div class="nb-form-head">'
+    + '<button type="button" class="nb-back" data-action="task-cancel" aria-label="رجوع">' + ICON.back + '</button>'
+    + '<div class="nb-form-heading">'
+    + '<h2 class="nb-form-title">' + (taskDraftIsNew ? 'مهمة جديدة' : 'تعديل مهمة') + '</h2>'
+    + '<p class="nb-form-sub">' + esc(taskDraftIsNew ? 'اكتب اسمها، واختار الأيام اللي بتتكرر فيها' : (d.name || 'اسم المهمة')) + '</p>'
+    + '</div></div>'
+
+    + '<div class="nb-fieldset">'
+    + fieldHTML('اسم المهمة', '<input id="nb-task-name" class="nb-input" data-field="task-name" value="' + esc(d.name) + '" placeholder="أذكار الصباح، رياضة، مراجعة إنجليزي" autocomplete="off">', 'nb-task-name')
+    + '</div>'
+
+    + '<div class="nb-fieldset">'
+    + '<p class="nb-fieldset-title">بتتكرر إمتى</p>'
+    + fieldHTML('الأيام',
+      '<div class="nb-chips">'
+      + WEEK_ORDER.map((day) => '<button type="button" class="nb-chipbtn" data-action="task-day" data-value="' + day + '" aria-pressed="' + (d.days.indexOf(day) !== -1 ? 'true' : 'false') + '">' + DAY_NAME[day] + '</button>').join('')
+      + '<button type="button" class="nb-chipbtn" data-action="task-alldays" aria-pressed="' + (all ? 'true' : 'false') + '">كل يوم</button>'
+      + '</div>')
+    + '</div>'
+
+    + (taskError ? '<p class="nb-error">' + ICON.alert + esc(taskError) + '</p>' : '')
+
+    + '<div class="nb-form-actions">'
+    + '<button type="button" class="nb-primary" data-action="task-save">' + (taskDraftIsNew ? 'حفظ المهمة' : 'حفظ التعديلات') + '</button>'
+    + '<button type="button" class="nb-secondary" data-action="task-cancel">إلغاء</button>'
+    + '</div>'
+    + (taskDraftIsNew ? '' : '<button type="button" class="nb-danger" data-action="task-delete">' + (taskConfirmDelete ? 'متأكد؟ دوس تاني للمسح' : 'امسح المهمة') + '</button>')
+    + '</div>';
+}
+
 function mainHTML() {
   const warning = storageOk ? '' : '<div class="nb-warn">' + ICON.alert
     + '<div><b>البيانات مش بتتحفظ على الموبايل</b><p>مفيش مساحة للتخزين. اعمل نسخة احتياطية من تاب النسخة بعد أي إضافة، وامسح مساحة على الموبايل.</p></div></div>';
 
   const view = tab === 'today' ? todayViewHTML()
-    : tab === 'all' ? allViewHTML()
-      : tab === 'import' ? importViewHTML()
-        : backupViewHTML();
+    : tab === 'tasks' ? tasksViewHTML()
+      : tab === 'all' ? allViewHTML()
+        : tab === 'import' ? importViewHTML()
+          : backupViewHTML();
 
-  return headerHTML() + installHTML() + warning + statsHTML() + tabsHTML() + view
+  return headerHTML() + updateHTML() + installHTML() + warning + (tab === 'tasks' ? taskStatsHTML() : statsHTML()) + tabsHTML() + view
     + '<p class="nb-foot">محفوظ على الموبايل ده. البيانات على الجهاز، مش على حساب. لو غيّرت الموبايل استرجعها من النسخة الاحتياطية.</p>';
 }
 
@@ -769,7 +1021,7 @@ const app = document.getElementById('app');
 function render() {
   app.innerHTML = '<div class="nb">'
     + (toast ? '<div class="nb-toast" role="status">' + ICON.check + esc(toast) + '</div>' : '')
-    + (draft ? formHTML() : mainHTML())
+    + (draft ? formHTML() : taskDraft ? taskFormHTML() : mainHTML())
     + '</div>';
 }
 
@@ -869,6 +1121,90 @@ function deleteDraft() {
   draft = null;
   confirmDelete = false;
   say('العميل اتمسح');
+}
+
+/* ---------- فورم المهمة ---------- */
+
+function openTaskForm(task, isNew) {
+  taskDraft = task;
+  taskDraftIsNew = isNew;
+  taskError = '';
+  taskConfirmDelete = false;
+  render();
+  window.setTimeout(() => {
+    const node = document.getElementById('nb-form');
+    if (node) node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, 60);
+}
+
+function closeTaskForm() {
+  taskDraft = null;
+  taskError = '';
+  taskConfirmDelete = false;
+  render();
+}
+
+function saveTaskDraft() {
+  if (!taskDraft) return;
+  const name = taskDraft.name.trim();
+  if (!name) {
+    taskError = 'اكتب اسم المهمة الأول';
+    render();
+    return;
+  }
+  if (!taskDraft.days.length) {
+    taskError = 'اختار يوم واحد على الأقل';
+    render();
+    return;
+  }
+  const record = {
+    id: taskDraft.id,
+    name: name,
+    days: taskDraft.days.slice().sort(),
+    created: taskDraft.created || today()
+  };
+  if (taskDraftIsNew) {
+    record.id = 't-' + Date.now().toString(36);
+    tasks = tasks.concat([record]);
+  } else {
+    tasks = tasks.map((task) => (task.id === record.id ? record : task));
+  }
+  writeStore(TASKS_KEY, tasks);
+  const message = taskDraftIsNew ? 'المهمة اتضافت' : 'التعديلات اتحفظت';
+  taskDraft = null;
+  taskError = '';
+  taskConfirmDelete = false;
+  say(message);
+}
+
+function deleteTaskDraft() {
+  if (!taskDraft) return;
+  if (!taskConfirmDelete) {
+    taskConfirmDelete = true;
+    render();
+    return;
+  }
+  const id = taskDraft.id;
+  tasks = tasks.filter((task) => task.id !== id);
+  writeStore(TASKS_KEY, tasks);
+  const nextLog = {};
+  Object.keys(log).forEach((date) => {
+    const day = Object.assign({}, log[date]);
+    delete day[id];
+    if (Object.keys(day).length) nextLog[date] = day;
+  });
+  log = nextLog;
+  writeStore(TASKS_LOG_KEY, log);
+  taskDraft = null;
+  taskConfirmDelete = false;
+  say('المهمة اتمسحت');
+}
+
+function toggleTaskMark(id, value) {
+  const iso = today();
+  const current = markOf(id, iso);
+  setMark(id, iso, current === value ? '' : value);
+  render();
 }
 
 /* ---------- استيراد ---------- */
@@ -1006,7 +1342,7 @@ function unlinkSheet() {
 /* ---------- النسخة الاحتياطية ---------- */
 
 async function copyBackup() {
-  const textValue = JSON.stringify(clients);
+  const textValue = backupJSON();
   try {
     await navigator.clipboard.writeText(textValue);
     say('النسخة اتنسخت');
@@ -1023,8 +1359,12 @@ async function copyBackup() {
   }
 }
 
+function backupJSON() {
+  return JSON.stringify({ app: 'dafr', v: 2, clients: clients, tasks: tasks, log: log });
+}
+
 function downloadBackup() {
-  const blob = new Blob([JSON.stringify(clients, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'dafr', v: 2, clients: clients, tasks: tasks, log: log }, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -1037,7 +1377,7 @@ function downloadBackup() {
 }
 
 async function shareBackup() {
-  const payload = { title: 'نسخة دفتر عملائي', text: JSON.stringify(clients) };
+  const payload = { title: 'نسخة دفتر عملائي', text: backupJSON() };
   if (navigator.share) {
     try {
       await navigator.share(payload);
@@ -1063,9 +1403,20 @@ function restoreBackup() {
   }
   try {
     const parsed = JSON.parse(restoreText);
-    if (!Array.isArray(parsed)) throw new Error('not a list');
-    clients = parsed.map(cleanClient);
+    const list = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.clients) ? parsed.clients : null;
+    if (!list) throw new Error('not a list');
+    clients = list.map(cleanClient);
     writeStore(STORE_KEY, clients);
+    if (!Array.isArray(parsed)) {
+      if (Array.isArray(parsed.tasks)) {
+        tasks = parsed.tasks.map(cleanTask).filter((task) => task.name);
+        writeStore(TASKS_KEY, tasks);
+      }
+      if (parsed.log && typeof parsed.log === 'object' && !Array.isArray(parsed.log)) {
+        log = parsed.log;
+        writeStore(TASKS_LOG_KEY, log);
+      }
+    }
     restoreStep = 0;
     restoreText = '';
     restoreNote = 'تم الاسترجاع';
@@ -1130,12 +1481,43 @@ document.addEventListener('click', (event) => {
     render();
     return;
   }
+  if (action === 'task-add') { openTaskForm(newTask(), true); return; }
+  if (action === 'task-edit') {
+    const found = tasks.filter((task) => task.id === target.dataset.id)[0];
+    if (found) openTaskForm({ id: found.id, name: found.name, days: found.days.slice(), created: found.created }, false);
+    return;
+  }
+  if (action === 'task-day') {
+    if (!taskDraft) return;
+    const day = Number(value);
+    const has = taskDraft.days.indexOf(day) !== -1;
+    taskDraft.days = has ? taskDraft.days.filter((item) => item !== day) : taskDraft.days.concat([day]).sort();
+    taskError = '';
+    render();
+    return;
+  }
+  if (action === 'task-alldays') {
+    if (!taskDraft) return;
+    taskDraft.days = taskDraft.days.length === ALL_DAYS.length ? [] : ALL_DAYS.slice();
+    taskError = '';
+    render();
+    return;
+  }
+  if (action === 'task-save') { saveTaskDraft(); return; }
+  if (action === 'task-cancel') { closeTaskForm(); return; }
+  if (action === 'task-delete') { deleteTaskDraft(); return; }
+  if (action === 'task-mark') { toggleTaskMark(target.dataset.id, value); return; }
+  if (action === 'reload') { window.location.reload(); return; }
 });
 
 document.addEventListener('input', (event) => {
   const field = event.target.dataset ? event.target.dataset.field : '';
   if (!field) return;
   const value = event.target.value;
+  if (field === 'task-name') {
+    if (taskDraft) { taskDraft.name = value; taskError = ''; }
+    return;
+  }
   if (field === 'import') { importText = value; importResult = null; importNote = ''; return; }
   if (field === 'restore') { restoreText = value; restoreStep = 0; restoreNote = ''; return; }
   if (field === 'sheet') { sheetInput = value; return; }
@@ -1173,6 +1555,8 @@ document.addEventListener('change', (event) => {
 });
 
 window.addEventListener('storage', (event) => {
+  if (event.key === TASKS_KEY) { tasks = loadTasks(); render(); return; }
+  if (event.key === TASKS_LOG_KEY) { log = loadTaskLog(); render(); return; }
   if (event.key !== STORE_KEY) return;
   clients = loadClients();
   render();
@@ -1201,10 +1585,34 @@ if (sheet.url) {
   window.setTimeout(() => { pullSheet(sheet.url); }, 400);
 }
 
+/* اليوم بيبدأ جديد بعد نص الليل: نرسم تاني لو التاريخ اتغير */
+window.setInterval(() => {
+  const now = today();
+  if (now === dayStamp) return;
+  dayStamp = now;
+  if (!draft && !taskDraft) render();
+}, 30000);
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  const now = today();
+  if (now === dayStamp) return;
+  dayStamp = now;
+  if (!draft && !taskDraft) render();
+});
+
 render();
 
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    updateReady = true;
+    render();
   });
-}
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
+      .then((registration) => registration.update())
+      .catch(() => {});
+  });
+     }
