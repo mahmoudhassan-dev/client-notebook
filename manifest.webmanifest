@@ -1,0 +1,21 @@
+{
+  "id": "./",
+  "name": "دفتر عملائي",
+  "short_name": "دفتر عملائي",
+  "description": "دفتر عملاء للبيع: متابعات النهاردة، استيراد ليدز الإعلانات، ونسخة احتياطية.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#fdfcfb",
+  "theme_color": "#fdfcfb",
+  "categories": ["productivity", "business"],
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
