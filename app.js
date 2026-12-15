@@ -5,6 +5,7 @@
 'use strict';
 
 const STORE_KEY = 'clients.v1';
+const JOBS_KEY = 'jobs.v1';
 const SHEET_KEY = 'sheet.v1';
 const INSTALL_KEY = 'install.hidden.v1';
 
@@ -17,6 +18,15 @@ const STATUS_LABEL = {
   lost: 'خسرته'
 };
 const SOURCES = ['فيسبوك', 'واتساب', 'صاحب', 'معرض', 'إعلان'];
+
+const JOB_STATUS_ORDER = ['new', 'working', 'delivered', 'paid'];
+const JOB_STATUS_LABEL = { new: 'جديد', working: 'شغال فيه', delivered: 'اتسلم', paid: 'اتدفع' };
+const JOB_FILTERS = [
+  { id: 'unpaid', label: 'لسه مدفعش' },
+  { id: 'all', label: 'الكل' },
+  { id: 'late', label: 'متأخر' },
+  { id: 'paid', label: 'اتدفع' }
+];
 
 /* ---------- أيقونات ---------- */
 
@@ -32,7 +42,9 @@ const ICON = {
   back: SVG_OPEN + '<path d="M9 5l7 7-7 7"/></svg>',
   download: SVG_OPEN + '<path d="M12 4v10M8 10.5l4 4 4-4M5 19.5h14"/></svg>',
   users: SVG_OPEN + '<circle cx="9" cy="8.5" r="3.5"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.4a3.5 3.5 0 0 1 0 6.7M17.5 14.9c2.1.7 3.5 2.4 3.5 5.1"/></svg>',
-  install: SVG_OPEN + '<path d="M12 4v9M8.5 9.5 12 13l3.5-3.5"/><path d="M5 15.5v2.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2.5"/></svg>'
+  install: SVG_OPEN + '<path d="M12 4v9M8.5 9.5 12 13l3.5-3.5"/><path d="M5 15.5v2.5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2.5"/></svg>',
+  wallet: SVG_OPEN + '<path d="M4 8.2A2.7 2.7 0 0 1 6.7 5.5H19A1.5 1.5 0 0 1 20.5 7v10A1.5 1.5 0 0 1 19 18.5H6.7A2.7 2.7 0 0 1 4 15.8V8.2Z"/><path d="M4 9h12.5"/><circle cx="16.4" cy="12" r="1.15"/></svg>',
+  brief: SVG_OPEN + '<rect x="3.2" y="7.4" width="17.6" height="12.2" rx="2.6"/><path d="M9 7.4V6.2A2.2 2.2 0 0 1 11.2 4h1.6A2.2 2.2 0 0 1 15 6.2v1.2"/><path d="M3.2 12.4h17.6"/></svg>'
 };
 
 /* ---------- تواريخ ---------- */
@@ -104,6 +116,61 @@ function countLabel(n) {
   return n + ' عميل';
 }
 
+/* ---------- الشغل والفلوس ---------- */
+
+function money(value) {
+  const n = Math.round(Number(value) || 0);
+  return n.toLocaleString('en-US');
+}
+
+function parsePrice(value) {
+  const raw = String(value == null ? '' : value).replace(/[^\d.]/g, '');
+  if (!raw) return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function isUnpaid(job) {
+  return job.status !== 'paid';
+}
+
+function isLateJob(job) {
+  if (job.status !== 'new' && job.status !== 'working') return false;
+  return Boolean(job.due) && daysFromToday(job.due) < 0;
+}
+
+function unpaidTotal(list) {
+  return list.filter(isUnpaid).reduce((sum, job) => sum + parsePrice(job.price), 0);
+}
+
+function jobCountLabel(n) {
+  if (n === 0) return 'مفيش شغل';
+  if (n === 1) return 'شغلانة واحدة';
+  if (n === 2) return 'شغلانتين';
+  if (n <= 10) return n + ' شغلانات';
+  return n + ' شغلانة';
+}
+
+function dueChip(job) {
+  if (job.status === 'paid') {
+    return '<span class="nb-when is-off">' + ICON.check + esc(job.paidAt ? 'اتقبض ' + shortDate(job.paidAt) : 'اتقبض') + '</span>';
+  }
+  if (job.status === 'delivered') {
+    return '<span class="nb-when is-today">' + ICON.wallet + 'مستني الفلوس</span>';
+  }
+  if (!job.due) return '<span class="nb-when is-none">' + ICON.calendar + 'مفيش ميعاد تسليم</span>';
+  const diff = daysFromToday(job.due);
+  const tone = isLateJob(job) ? 'is-late' : diff === 0 ? 'is-today' : '';
+  let label;
+  if (diff === 0) label = 'تسليم النهاردة';
+  else if (diff === 1) label = 'تسليم بكرة';
+  else if (diff === -1) label = 'فات التسليم يوم';
+  else if (diff === -2) label = 'فات التسليم يومين';
+  else if (diff < 0) label = 'فات التسليم ' + (-diff) + ' أيام';
+  else label = 'تسليم ' + shortDate(job.due);
+  return '<span class="nb-when ' + tone + '">' + ICON.calendar + esc(label) + '</span>';
+}
+
 /* ---------- لينكات ---------- */
 
 function waHref(phone) {
@@ -169,6 +236,25 @@ function cleanClient(raw, index) {
     next: text(row.next, 10),
     last: text(row.last, 10),
     notes: text(row.notes, 600)
+  };
+}
+
+function newJob() {
+  return { id: '', client: '', title: '', price: '', agreed: today(), due: '', status: 'new', paidAt: '' };
+}
+
+function cleanJob(raw, index) {
+  const row = raw && typeof raw === 'object' ? raw : {};
+  const status = JOB_STATUS_ORDER.indexOf(row.status) !== -1 ? row.status : 'new';
+  return {
+    id: text(row.id, 60) || 'j-restored-' + Date.now().toString(36) + '-' + index,
+    client: text(row.client, 80),
+    title: text(row.title, 200),
+    price: text(String(row.price == null ? '' : row.price), 20),
+    agreed: text(row.agreed, 10),
+    due: text(row.due, 10),
+    status: status,
+    paidAt: text(row.paidAt, 10)
   };
 }
 
@@ -427,6 +513,11 @@ function loadClients() {
   return Array.isArray(raw) ? raw.map(cleanClient) : [];
 }
 
+function loadJobs() {
+  const raw = readStore(JOBS_KEY, []);
+  return Array.isArray(raw) ? raw.map(cleanJob) : [];
+}
+
 const EMPTY_SHEET = { url: '', lastPull: '', lastAdded: 0, error: '' };
 
 function loadSheet() {
@@ -438,7 +529,16 @@ function loadSheet() {
 
 let clients = loadClients();
 let sheet = loadSheet();
+let jobs = loadJobs();
 let tab = clients.some(isDue) ? 'today' : 'all';
+let jobFilter = jobs.some(isUnpaid) ? 'unpaid' : 'all';
+let jobGroup = 'job';
+let jobDraft = null;
+let jobDraftIsNew = true;
+let jobDirty = false;
+let jobError = '';
+let jobCancelAsk = false;
+let jobConfirmDelete = false;
 let draft = null;
 let draftIsNew = true;
 let dirty = false;
@@ -585,13 +685,171 @@ function formHTML() {
     + '</div>';
 }
 
+/* ---------- الشغل ---------- */
+
+function jobChip(status) {
+  return '<span class="nb-chip j-' + status + '"><i class="nb-dot"></i>' + JOB_STATUS_LABEL[status] + '</span>';
+}
+
+function jobCardHTML(job) {
+  const late = isLateJob(job);
+  const paid = job.status === 'paid';
+  return '<article class="nb-card' + (late ? ' is-late' : '') + (job.status === 'delivered' ? ' is-today' : '') + '">'
+    + '<div class="nb-card-head">'
+    + '<button type="button" class="nb-name" data-action="job-edit" data-id="' + esc(job.id) + '" title="تعديل الشغلانة">' + esc(job.client || 'من غير اسم') + '</button>'
+    + jobChip(job.status)
+    + '</div>'
+    + (job.title ? '<p class="nb-want">' + esc(job.title) + '</p>' : '')
+    + '<div class="nb-jline">'
+    + '<span class="nb-jprice">' + money(parsePrice(job.price)) + '<span class="nb-jcur">جنيه</span></span>'
+    + dueChip(job)
+    + '</div>'
+    + '<div class="nb-actions is-2">'
+    + (paid
+      ? '<button type="button" class="nb-act" data-action="job-unpay" data-id="' + esc(job.id) + '">' + ICON.back + 'لسه مدفعش</button>'
+      : '<button type="button" class="nb-act is-pay" data-action="job-paid" data-id="' + esc(job.id) + '">' + ICON.check + 'اتدفع</button>')
+    + '<button type="button" class="nb-act" data-action="job-edit" data-id="' + esc(job.id) + '">' + ICON.pencil + 'تعديل</button>'
+    + '</div>'
+    + '</article>';
+}
+
+function jobMatches(job) {
+  if (jobFilter === 'unpaid') return isUnpaid(job);
+  if (jobFilter === 'late') return isLateJob(job);
+  if (jobFilter === 'paid') return job.status === 'paid';
+  return true;
+}
+
+function jobSort(a, b) {
+  const ap = a.status === 'paid' ? 1 : 0;
+  const bp = b.status === 'paid' ? 1 : 0;
+  if (ap !== bp) return ap - bp;
+  const ad = a.due || '9999-99-99';
+  const bd = b.due || '9999-99-99';
+  if (ad !== bd) return ad.localeCompare(bd);
+  return (b.agreed || '').localeCompare(a.agreed || '');
+}
+
+function jobsByClientHTML(list) {
+  const groups = [];
+  const index = {};
+  list.forEach((job) => {
+    const key = (job.client || 'من غير اسم').trim();
+    if (!index[key]) {
+      index[key] = { name: key, jobs: [], owed: 0 };
+      groups.push(index[key]);
+    }
+    index[key].jobs.push(job);
+    if (isUnpaid(job)) index[key].owed += parsePrice(job.price);
+  });
+  groups.sort((a, b) => (b.owed - a.owed) || a.name.localeCompare(b.name, 'ar'));
+  return groups.map((group) => '<div class="nb-group">'
+    + '<div class="nb-grouphead"><span>' + esc(group.name) + '</span><span>' + (group.owed ? money(group.owed) + ' جنيه' : 'مفيش عليه') + '</span></div>'
+    + '<div class="nb-list">' + group.jobs.map(jobCardHTML).join('') + '</div>'
+    + '</div>').join('');
+}
+
+function jobsViewHTML() {
+  const head = '<div class="nb-viewhead"><h2 class="nb-viewtitle">الشغل والفلوس</h2>'
+    + '<span class="nb-viewmeta">' + esc(jobCountLabel(jobs.length)) + '</span></div>';
+
+  if (jobs.length === 0) {
+    return '<section class="nb-view">' + head
+      + emptyHTML('لسه مفيش شغل مسجل', 'كل شغلانة بتاخدها سجلها هنا: اسم العميل، السعر، وميعاد التسليم. وتعرف على طول مين لسه مدفعش.',
+        '<button type="button" class="nb-primary nb-inline" data-action="add-job">' + ICON.plus + 'أضف أول شغلانة</button>')
+      + '</section>';
+  }
+
+  const seg = '<div class="nb-seg" role="group" aria-label="طريقة العرض">'
+    + '<button type="button" class="nb-seg-btn" data-action="job-group" data-value="job" aria-pressed="' + (jobGroup === 'job' ? 'true' : 'false') + '">بالشغلانة</button>'
+    + '<button type="button" class="nb-seg-btn" data-action="job-group" data-value="client" aria-pressed="' + (jobGroup === 'client' ? 'true' : 'false') + '">بالعميل</button>'
+    + '</div>';
+
+  const countFor = (id) => (id === 'all' ? jobs.length
+    : id === 'unpaid' ? jobs.filter(isUnpaid).length
+      : id === 'late' ? jobs.filter(isLateJob).length
+        : jobs.filter((job) => job.status === 'paid').length);
+  const filters = '<div class="nb-chips nb-jfilter">' + JOB_FILTERS.map((item) => '<button type="button" class="nb-chipbtn" data-action="job-filter" data-value="' + item.id + '" aria-pressed="' + (jobFilter === item.id ? 'true' : 'false') + '">' + esc(item.label) + ' ' + countFor(item.id) + '</button>').join('') + '</div>';
+
+  const visible = jobs.filter(jobMatches).sort(jobSort);
+  const list = visible.length === 0
+    ? emptyHTML('مفيش حاجة هنا', jobFilter === 'unpaid' ? 'كل شغلك اتدفع، مفيش حد مديونلك.' : 'مفيش شغل في الفلتر ده دلوقتي.', '')
+    : (jobGroup === 'client' ? jobsByClientHTML(visible) : '<div class="nb-list">' + visible.map(jobCardHTML).join('') + '</div>');
+
+  return '<section class="nb-view">' + head + seg + filters + list
+    + '<button type="button" class="nb-addrow" data-action="add-job">' + ICON.plus + 'أضف شغلانة جديدة</button>'
+    + '</section>';
+}
+
+/* ---------- فورم الشغل ---------- */
+
+function jobFormHTML() {
+  const d = jobDraft;
+  const names = [];
+  jobs.forEach((job) => {
+    const name = (job.client || '').trim();
+    if (name && names.indexOf(name) === -1) names.push(name);
+  });
+  clients.forEach((client) => {
+    const name = (client.name || '').trim();
+    if (name && names.indexOf(name) === -1) names.push(name);
+  });
+  const dateChips = [
+    { label: 'النهاردة', value: today() },
+    { label: 'بكرة', value: afterDays(1) },
+    { label: 'بعد ٣ أيام', value: afterDays(3) },
+    { label: 'بعد أسبوع', value: afterDays(7) }
+  ];
+
+  return '<div class="nb-form" id="nb-form">'
+    + '<div class="nb-form-head">'
+    + '<button type="button" class="nb-back" data-action="job-cancel" aria-label="رجوع">' + ICON.back + '</button>'
+    + '<div class="nb-form-heading">'
+    + '<h2 class="nb-form-title">' + (jobDraftIsNew ? 'شغلانة جديدة' : 'تعديل الشغلانة') + '</h2>'
+    + '<p class="nb-form-sub">' + esc(jobDraftIsNew ? 'اسم العميل، السعر، وميعاد التسليم' : (d.client || 'تفاصيل الشغلانة')) + '</p>'
+    + '</div></div>'
+
+    + '<div class="nb-fieldset">'
+    + fieldHTML('اسم العميل',
+      '<input id="nj-client" class="nb-input" data-field="client" list="nj-names" value="' + esc(d.client) + '" placeholder="اسم العميل" autocomplete="off">'
+      + (names.length ? '<datalist id="nj-names">' + names.map((name) => '<option value="' + esc(name) + '"></option>').join('') + '</datalist>' : ''), 'nj-client')
+    + fieldHTML('الشغلانة', '<input id="nj-title" class="nb-input" data-field="title" value="' + esc(d.title) + '" placeholder="مونتاج ريل ٦٠ ثانية، فيديو ٥ دقايق" autocomplete="off">', 'nj-title')
+    + fieldHTML('السعر المتفق عليه', '<input id="nj-price" class="nb-input nb-ltr" data-field="price" inputmode="numeric" value="' + esc(d.price) + '" placeholder="1500" autocomplete="off">', 'nj-price')
+    + '</div>'
+
+    + '<div class="nb-fieldset">'
+    + '<p class="nb-fieldset-title">المواعيد</p>'
+    + fieldHTML('تاريخ الاتفاق', '<input id="nj-agreed" class="nb-input nb-ltr" data-field="agreed" type="date" dir="ltr" value="' + esc(d.agreed) + '">', 'nj-agreed')
+    + fieldHTML('ميعاد التسليم',
+      '<input id="nj-due" class="nb-input nb-ltr" data-field="due" type="date" dir="ltr" value="' + esc(d.due) + '">'
+      + '<div class="nb-chips">'
+      + dateChips.map((chip) => '<button type="button" class="nb-chipbtn" data-action="job-due" data-value="' + chip.value + '" aria-pressed="' + (d.due === chip.value ? 'true' : 'false') + '">' + chip.label + '</button>').join('')
+      + (d.due ? '<button type="button" class="nb-chipbtn" data-action="job-due" data-value="">امسح الميعاد</button>' : '')
+      + '</div>', 'nj-due')
+    + '</div>'
+
+    + '<div class="nb-fieldset">'
+    + fieldHTML('الحالة',
+      '<div class="nb-chips">' + JOB_STATUS_ORDER.map((status) => '<button type="button" class="nb-chipbtn j-' + status + '" data-action="job-status" data-value="' + status + '" aria-pressed="' + (d.status === status ? 'true' : 'false') + '">' + JOB_STATUS_LABEL[status] + '</button>').join('') + '</div>')
+    + '</div>'
+
+    + (jobError ? '<p class="nb-error">' + ICON.alert + esc(jobError) + '</p>' : '')
+
+    + '<div class="nb-form-actions">'
+    + '<button type="button" class="nb-primary" data-action="job-save">' + (jobDraftIsNew ? 'حفظ الشغلانة' : 'حفظ التعديلات') + '</button>'
+    + '<button type="button" class="nb-secondary" data-action="job-cancel">' + (jobCancelAsk ? 'متأكد؟' : 'إلغاء') + '</button>'
+    + '</div>'
+    + (jobDraftIsNew ? '' : '<button type="button" class="nb-danger" data-action="job-delete">' + (jobConfirmDelete ? 'متأكد؟ دوس تاني للمسح' : 'امسح الشغلانة') + '</button>')
+    + '</div>';
+}
+
 /* ---------- الشاشة الرئيسية ---------- */
 
 function headerHTML() {
   const dateLabel = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   return '<header class="nb-head">'
     + '<div><h1 class="nb-title">دفتر عملائي</h1><p class="nb-date">' + esc(dateLabel) + '</p></div>'
-    + '<button type="button" class="nb-add" data-action="add" aria-label="عميل جديد" title="عميل جديد">' + ICON.plus + '</button>'
+    + '<button type="button" class="nb-add" data-action="' + (tab === 'jobs' ? 'add-job' : 'add') + '" aria-label="' + (tab === 'jobs' ? 'شغلانة جديدة' : 'عميل جديد') + '" title="' + (tab === 'jobs' ? 'شغلانة جديدة' : 'عميل جديد') + '">' + ICON.plus + '</button>'
     + '</header>';
 }
 
@@ -605,6 +863,20 @@ function installHTML() {
 }
 
 function statsHTML() {
+  if (tab === 'jobs') {
+    const owed = unpaidTotal(jobs);
+    const owing = [];
+    jobs.filter(isUnpaid).forEach((job) => {
+      const key = (job.client || 'من غير اسم').trim();
+      if (owing.indexOf(key) === -1) owing.push(key);
+    });
+    const late = jobs.filter(isLateJob).length;
+    return '<section class="nb-stats">'
+      + '<div class="nb-stat' + (owed ? ' is-today' : '') + '"><span class="nb-stat-n">' + money(owed) + '</span><span class="nb-stat-l">لسه مدفعش (جنيه)</span></div>'
+      + '<div class="nb-stat"><span class="nb-stat-n">' + owing.length + '</span><span class="nb-stat-l">عملاء عليهم فلوس</span></div>'
+      + '<div class="nb-stat' + (late ? ' is-late' : '') + '"><span class="nb-stat-n">' + late + '</span><span class="nb-stat-l">فات معاده</span></div>'
+      + '</section>';
+  }
   const late = clients.filter((client) => isOpen(client) && client.next && daysFromToday(client.next) < 0).length;
   const todayCount = clients.filter((client) => isOpen(client) && client.next && daysFromToday(client.next) === 0).length;
   return '<section class="nb-stats">'
@@ -618,11 +890,12 @@ function tabsHTML() {
   const dueCount = clients.filter(isDue).length;
   const tabs = [
     { id: 'today', label: 'النهاردة', badge: dueCount },
+    { id: 'jobs', label: 'الشغل', badge: 0 },
     { id: 'all', label: 'العملاء', badge: 0 },
     { id: 'import', label: 'استيراد', badge: 0 },
     { id: 'backup', label: 'النسخة', badge: 0 }
   ];
-  return '<nav class="nb-tabs" role="tablist" aria-label="أقسام الدفتر">'
+  return '<nav class="nb-tabs is-5" role="tablist" aria-label="أقسام الدفتر">'
     + tabs.map((item) => '<button type="button" class="nb-tab" role="tab" data-action="tab" data-tab="' + item.id + '" aria-selected="' + (tab === item.id ? 'true' : 'false') + '">'
       + item.label + (item.badge ? '<span class="nb-count">' + item.badge + '</span>' : '') + '</button>').join('')
     + '</nav>';
@@ -707,17 +980,17 @@ function importViewHTML() {
 }
 
 function backupViewHTML() {
-  const backupText = JSON.stringify(clients);
+  const dump = backupText();
   return '<section class="nb-view">'
-    + '<div class="nb-viewhead"><h2 class="nb-viewtitle">نسخة احتياطية</h2><span class="nb-viewmeta">' + countLabel(clients.length) + '</span></div>'
-    + '<p class="nb-note">خد نسخة من وقت للتاني، وابعت النص لنفسك على واتساب. لو غيّرت الموبايل ارجعها من هنا.</p>'
+    + '<div class="nb-viewhead"><h2 class="nb-viewtitle">نسخة احتياطية</h2><span class="nb-viewmeta">' + countLabel(clients.length) + ' · ' + jobCountLabel(jobs.length) + '</span></div>'
+    + '<p class="nb-note">خد نسخة من وقت للتاني، وابعت النص لنفسك على واتساب. النسخة فيها العملاء والشغل مع بعض. لو غيّرت الموبايل ارجعها من هنا.</p>'
     + '<div class="nb-form-actions">'
     + '<button type="button" class="nb-secondary" data-action="backup-toggle">' + (showBackup ? 'اقفل النسخة' : 'اعمل نسخة احتياطية') + '</button>'
     + '</div>'
 
     + (showBackup ? '<div class="nb-backup">'
       + '<p class="nb-label">انسخ النص ده كله</p>'
-      + '<pre class="nb-pre" dir="ltr">' + esc(backupText) + '</pre>'
+      + '<pre class="nb-pre" dir="ltr">' + esc(dump) + '</pre>'
       + '<div class="nb-form-actions">'
       + '<button type="button" class="nb-secondary" data-action="backup-copy">انسخ النسخة</button>'
       + '<button type="button" class="nb-secondary" data-action="backup-download">نزّل ملف</button>'
@@ -740,6 +1013,7 @@ function backupViewHTML() {
     + '<p class="nb-fieldset-title">إزاي تستخدمه</p>'
     + [
       'دوس + واكتب الاسم والموبايل واللي بيطلبه.',
+      'من تاب الشغل: سجل كل شغلانة بسعرها وميعاد تسليمها، وعلّم عليها اتدفع لما تقبض.',
       'بعد كل مكالمة غيّر الحالة، وحدد ميعاد المتابعة الجاي.',
       'اللي فات ميعاده بيطلع في تاب النهاردة بالأحمر.',
       'لليدز الإعلانات: من تاب استيراد انسخ صفوف الشيت والصقها، أو استورد ملف CSV.',
@@ -754,6 +1028,7 @@ function mainHTML() {
     + '<div><b>البيانات مش بتتحفظ على الموبايل</b><p>مفيش مساحة للتخزين. اعمل نسخة احتياطية من تاب النسخة بعد أي إضافة، وامسح مساحة على الموبايل.</p></div></div>';
 
   const view = tab === 'today' ? todayViewHTML()
+    : tab === 'jobs' ? jobsViewHTML()
     : tab === 'all' ? allViewHTML()
       : tab === 'import' ? importViewHTML()
         : backupViewHTML();
@@ -769,7 +1044,7 @@ const app = document.getElementById('app');
 function render() {
   app.innerHTML = '<div class="nb">'
     + (toast ? '<div class="nb-toast" role="status">' + ICON.check + esc(toast) + '</div>' : '')
-    + (draft ? formHTML() : mainHTML())
+    + (draft ? formHTML() : jobDraft ? jobFormHTML() : mainHTML())
     + '</div>';
 }
 
@@ -869,6 +1144,116 @@ function deleteDraft() {
   draft = null;
   confirmDelete = false;
   say('العميل اتمسح');
+}
+
+/* ---------- فورم الشغل ---------- */
+
+function openJobForm(job, isNew) {
+  jobDraft = job;
+  jobDraftIsNew = isNew;
+  jobError = '';
+  jobDirty = false;
+  jobCancelAsk = false;
+  jobConfirmDelete = false;
+  render();
+  window.setTimeout(() => {
+    const node = document.getElementById('nb-form');
+    if (node) node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, 60);
+}
+
+function patchJob(values) {
+  if (!jobDraft) return;
+  jobDirty = true;
+  Object.keys(values).forEach((key) => { jobDraft[key] = values[key]; });
+  render();
+}
+
+function closeJobForm() {
+  jobDraft = null;
+  jobDirty = false;
+  jobError = '';
+  jobCancelAsk = false;
+  jobConfirmDelete = false;
+  render();
+}
+
+function cancelJobForm() {
+  if (jobDirty && !jobCancelAsk) {
+    jobCancelAsk = true;
+    render();
+    return;
+  }
+  closeJobForm();
+}
+
+function saveJobDraft() {
+  if (!jobDraft) return;
+  const isNew = jobDraftIsNew;
+  const client = String(jobDraft.client || '').trim();
+  const title = String(jobDraft.title || '').trim();
+  const price = parsePrice(jobDraft.price);
+  if (!client) {
+    jobError = 'اكتب اسم العميل الأول';
+    render();
+    return;
+  }
+  if (!title) {
+    jobError = 'اكتب الشغلانة دي إيه';
+    render();
+    return;
+  }
+  if (!price) {
+    jobError = 'اكتب السعر المتفق عليه';
+    render();
+    return;
+  }
+  const record = {
+    id: jobDraft.id || 'j-' + Date.now().toString(36),
+    client: client.slice(0, 80),
+    title: title.slice(0, 200),
+    price: String(price),
+    agreed: jobDraft.agreed || today(),
+    due: jobDraft.due || '',
+    status: JOB_STATUS_ORDER.indexOf(jobDraft.status) !== -1 ? jobDraft.status : 'new',
+    paidAt: jobDraft.status === 'paid' ? (jobDraft.paidAt || today()) : ''
+  };
+  if (isNew) jobs = [record].concat(jobs);
+  else jobs = jobs.map((job) => (job.id === record.id ? record : job));
+  writeStore(JOBS_KEY, jobs);
+  jobDraft = null;
+  jobDirty = false;
+  jobError = '';
+  jobCancelAsk = false;
+  jobConfirmDelete = false;
+  say(isNew ? 'الشغلانة اتضافت' : 'التعديلات اتحفظت');
+}
+
+function deleteJobDraft() {
+  if (!jobDraft) return;
+  if (!jobConfirmDelete) {
+    jobConfirmDelete = true;
+    render();
+    return;
+  }
+  jobs = jobs.filter((job) => job.id !== jobDraft.id);
+  writeStore(JOBS_KEY, jobs);
+  jobDraft = null;
+  jobDirty = false;
+  jobConfirmDelete = false;
+  say('الشغلانة اتمسحت');
+}
+
+function setJobPaid(id, paid) {
+  jobs = jobs.map((job) => {
+    if (job.id !== id) return job;
+    return Object.assign({}, job, {
+      status: paid ? 'paid' : (job.status === 'paid' ? 'delivered' : job.status),
+      paidAt: paid ? today() : ''
+    });
+  });
+  writeStore(JOBS_KEY, jobs);
+  say(paid ? 'اتعلم إنه اتدفع' : 'رجعناه لسه مدفعش');
 }
 
 /* ---------- استيراد ---------- */
@@ -1005,8 +1390,16 @@ function unlinkSheet() {
 
 /* ---------- النسخة الاحتياطية ---------- */
 
+function backupPayload() {
+  return { v: 2, savedAt: new Date().toISOString(), clients: clients, jobs: jobs };
+}
+
+function backupText() {
+  return JSON.stringify(backupPayload());
+}
+
 async function copyBackup() {
-  const textValue = JSON.stringify(clients);
+  const textValue = backupText();
   try {
     await navigator.clipboard.writeText(textValue);
     say('النسخة اتنسخت');
@@ -1024,7 +1417,7 @@ async function copyBackup() {
 }
 
 function downloadBackup() {
-  const blob = new Blob([JSON.stringify(clients, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify(backupPayload(), null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -1037,7 +1430,7 @@ function downloadBackup() {
 }
 
 async function shareBackup() {
-  const payload = { title: 'نسخة دفتر عملائي', text: JSON.stringify(clients) };
+  const payload = { title: 'نسخة دفتر عملائي', text: backupText() };
   if (navigator.share) {
     try {
       await navigator.share(payload);
@@ -1063,12 +1456,26 @@ function restoreBackup() {
   }
   try {
     const parsed = JSON.parse(restoreText);
-    if (!Array.isArray(parsed)) throw new Error('not a list');
-    clients = parsed.map(cleanClient);
+    let nextClients = null;
+    let nextJobs = null;
+    if (Array.isArray(parsed)) {
+      nextClients = parsed.map(cleanClient);
+    } else if (parsed && Array.isArray(parsed.clients)) {
+      nextClients = parsed.clients.map(cleanClient);
+      nextJobs = Array.isArray(parsed.jobs) ? parsed.jobs.map(cleanJob) : [];
+    }
+    if (!nextClients) throw new Error('not a list');
+    clients = nextClients;
     writeStore(STORE_KEY, clients);
+    if (nextJobs) {
+      jobs = nextJobs;
+      writeStore(JOBS_KEY, jobs);
+    }
     restoreStep = 0;
     restoreText = '';
-    restoreNote = 'تم الاسترجاع';
+    restoreNote = nextJobs
+      ? 'تم الاسترجاع: ' + countLabel(clients.length) + ' و' + jobCountLabel(jobs.length)
+      : 'تم استرجاع العملاء. النسخة دي مفيهاش شغل.';
     say('البيانات رجعت');
   } catch (problem) {
     restoreStep = 0;
@@ -1109,6 +1516,21 @@ document.addEventListener('click', (event) => {
   if (action === 'cancel') { cancelForm(); return; }
   if (action === 'save') { saveDraft(); return; }
   if (action === 'delete') { deleteDraft(); return; }
+  if (action === 'add-job') { openJobForm(newJob(), true); return; }
+  if (action === 'job-edit') {
+    const foundJob = jobs.filter((job) => job.id === target.dataset.id)[0];
+    if (foundJob) openJobForm(Object.assign({}, foundJob), false);
+    return;
+  }
+  if (action === 'job-cancel') { cancelJobForm(); return; }
+  if (action === 'job-save') { saveJobDraft(); return; }
+  if (action === 'job-delete') { deleteJobDraft(); return; }
+  if (action === 'job-status') { patchJob({ status: value }); return; }
+  if (action === 'job-due') { patchJob({ due: value }); return; }
+  if (action === 'job-paid') { setJobPaid(target.dataset.id, true); return; }
+  if (action === 'job-unpay') { setJobPaid(target.dataset.id, false); return; }
+  if (action === 'job-filter') { jobFilter = value; render(); return; }
+  if (action === 'job-group') { jobGroup = value; render(); return; }
   if (action === 'source') { patch({ source: draft && draft.source === value ? '' : value }); return; }
   if (action === 'status') { patch({ status: value }); return; }
   if (action === 'next') { patch({ next: value }); return; }
@@ -1139,6 +1561,7 @@ document.addEventListener('input', (event) => {
   if (field === 'import') { importText = value; importResult = null; importNote = ''; return; }
   if (field === 'restore') { restoreText = value; restoreStep = 0; restoreNote = ''; return; }
   if (field === 'sheet') { sheetInput = value; return; }
+  if (jobDraft) { jobDraft[field] = value; jobDirty = true; return; }
   if (!draft) return;
   draft[field] = value;
   dirty = true;
@@ -1173,6 +1596,11 @@ document.addEventListener('change', (event) => {
 });
 
 window.addEventListener('storage', (event) => {
+  if (event.key === JOBS_KEY) {
+    jobs = loadJobs();
+    render();
+    return;
+  }
   if (event.key !== STORE_KEY) return;
   clients = loadClients();
   render();

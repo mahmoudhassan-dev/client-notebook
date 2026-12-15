@@ -173,6 +173,10 @@ body { background: var(--ds-page); }
     background: var(--ds-raised);
 }
 
+.nb-tabs.is-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.nb-tabs.is-5 .nb-tab { font-size: 11.5px; gap: 4px; padding: 0 2px; }
+.nb-tabs.is-5 .nb-count { min-width: 15px; height: 15px; font-size: 10px; padding: 0 3px; }
+
 .nb-tab {
     position: relative;
     min-height: 42px;
@@ -596,6 +600,90 @@ body { background: var(--ds-page); }
     font-size: 13.5px;
     font-weight: 500;
     cursor: pointer;
+}
+
+/* ---------- الشغل والفلوس ---------- */
+
+.nb-seg {
+    display: flex;
+    gap: 4px;
+    margin: 0 0 10px;
+    padding: 4px;
+    border-radius: 12px;
+    background: var(--ds-raised);
+}
+.nb-seg-btn {
+    flex: 1 1 0;
+    min-height: 36px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ds-ink-2);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+.nb-seg-btn[aria-pressed="true"] {
+    background: #fff;
+    color: var(--ds-ink);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgba(77, 53, 51, 0.12);
+}
+
+.nb-jfilter { margin: 0 0 12px; }
+.nb-jfilter .nb-chipbtn { font-variant-numeric: tabular-nums; }
+
+.nb-jline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 10px;
+}
+.nb-jprice {
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
+}
+.nb-jcur {
+    margin-inline-start: 4px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--ds-ink-3);
+}
+
+.nb-group { display: grid; gap: 8px; margin-bottom: 14px; }
+.nb-grouphead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 2px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ds-ink-2);
+}
+.nb-grouphead span:last-child { color: var(--ds-ink); font-variant-numeric: tabular-nums; }
+
+.nb-chip.j-new { background: #f1edeb; color: #6d625f; }
+.nb-chip.j-working { background: rgba(216, 183, 106, 0.22); color: #856422; }
+.nb-chip.j-delivered { background: rgba(92, 118, 173, 0.14); color: #3f558a; }
+.nb-chip.j-paid { background: rgba(115, 168, 154, 0.18); color: #33695c; }
+
+.nb-chipbtn.j-new[aria-pressed="true"] { background: #6d625f; border-color: #6d625f; }
+.nb-chipbtn.j-working[aria-pressed="true"] { background: #a8873a; border-color: #a8873a; }
+.nb-chipbtn.j-delivered[aria-pressed="true"] { background: #47609b; border-color: #47609b; }
+.nb-chipbtn.j-paid[aria-pressed="true"] { background: #3f8172; border-color: #3f8172; }
+
+.nb-actions.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.nb-act.is-pay {
+    color: #33695c;
+    border-color: rgba(115, 168, 154, 0.45);
+    background: rgba(115, 168, 154, 0.1);
+    font-weight: 600;
 }
 
 /* ---------- import / backup ---------- */
