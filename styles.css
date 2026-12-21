@@ -892,3 +892,150 @@ body { background: var(--ds-page); }
 @media (display-mode: standalone) {
   .nb-foot { margin-bottom: 4px; }
 }
+
+/* ============================================================
+   v2 — وحداتي، معاينات، عمولات، عرض السداد
+   ============================================================ */
+
+.nb-head {
+    background: linear-gradient(160deg, #16305a, #0f1e3d 72%);
+    border-radius: 22px;
+    padding: 16px 16px 18px;
+    box-shadow: 0 12px 28px rgba(15, 30, 61, 0.22);
+}
+.nb-head .nb-title { color: #fff; }
+.nb-head .nb-date { color: #b9c6de; }
+.nb-head .nb-add { background: rgba(255, 255, 255, 0.14); color: #fff; box-shadow: none; }
+.nb-head .nb-add:active { background: rgba(255, 255, 255, 0.24); box-shadow: none; }
+
+.nb-tabs.is-8 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.nb-tabs.is-8 .nb-tab { font-size: 12px; }
+
+.nb-stats.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.nb-stats.is-4 .nb-stat { padding: 11px 8px; }
+.nb-stats.is-4 .nb-stat-n { font-size: 18px; }
+.nb-stats.is-4 .nb-stat-l { font-size: 9.5px; }
+
+.nb-goal {
+    margin: 14px 0 0;
+    padding: 14px 16px 13px;
+    border-radius: 18px;
+    background: #fff;
+    border: 1px solid var(--ds-hairline);
+    box-shadow: var(--ds-elevation-1);
+}
+.nb-goal-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.nb-goal-title { font-size: 12px; font-weight: 600; color: var(--ds-ink-2); }
+.nb-goal-val { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.nb-goal-val small { font-size: 10.5px; font-weight: 600; color: var(--ds-ink-3); }
+.nb-goal-bar { height: 9px; border-radius: 999px; background: #eef1f6; margin: 11px 0 9px; overflow: hidden; }
+.nb-goal-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #d9a12f, #eec25c); }
+.nb-goal-foot { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--ds-ink-2); font-weight: 500; }
+.nb-goal-foot b { color: var(--ds-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
+.nb-goal-set {
+    border: 0; background: var(--ds-raised); color: var(--ds-ink); font-family: inherit;
+    font-size: 11.5px; font-weight: 600; padding: 6px 11px; border-radius: 999px; cursor: pointer;
+}
+.nb-goal-hint { margin: 8px 0 0; font-size: 11.5px; color: var(--ds-ink-2); }
+
+.nb-chip.k-first { background: rgba(217, 161, 47, 0.16); color: #8a6415; }
+.nb-chip.k-resale { background: rgba(63, 122, 108, 0.14); color: #2f6a5c; }
+.nb-chip.p-high { background: rgba(237, 49, 62, 0.1); color: var(--ds-red); }
+.nb-chip.v-done { background: rgba(63, 122, 108, 0.14); color: #2f6a5c; }
+.nb-chip.v-open { background: rgba(77, 53, 51, 0.08); color: var(--ds-ink-2); }
+
+.nb-unitline {
+    margin: 6px 0 0; font-size: 11.5px; color: var(--ds-ink-2); font-weight: 500;
+    display: flex; align-items: center; gap: 5px;
+}
+.nb-unitline svg { width: 14px; height: 14px; }
+
+.nb-dealnums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 9px 0 0; }
+.nb-dealnums > div { background: var(--ds-raised); border-radius: 12px; padding: 8px 9px; }
+.nb-dealnums span { display: block; font-size: 10px; color: var(--ds-ink-3); font-weight: 600; }
+.nb-dealnums b { display: block; font-size: 13.5px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.nb-dealnums b.is-red { color: var(--ds-red); }
+.nb-dealnums.is-total { margin: 12px 0 0; }
+.nb-dealnums.is-total > div { background: #fff; border: 1px solid var(--ds-hairline); box-shadow: var(--ds-elevation-1); }
+.nb-dealnums.is-total b { font-size: 15px; }
+
+.nb-input.nb-select { appearance: none; -webkit-appearance: none; }
+
+.nb-offer {
+    margin: 4px 0 0;
+    padding: 18px 16px;
+    border-radius: 20px;
+    background: linear-gradient(160deg, #16305a, #0f1e3d 75%);
+    color: #fff;
+    box-shadow: 0 14px 30px rgba(15, 30, 61, 0.24);
+}
+.nb-offer-label { margin: 0; font-size: 11.5px; color: #b9c6de; font-weight: 600; }
+.nb-offer-big { margin: 4px 0 12px; font-size: 32px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.nb-offer-big small { font-size: 13px; font-weight: 600; color: #c8d3e6; }
+.nb-offer-rows { display: grid; gap: 7px; border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 11px; }
+.nb-offer-rows > div { display: flex; justify-content: space-between; font-size: 12px; color: #c8d3e6; }
+.nb-offer-rows b { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+.nb-wa-wide { display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; margin-top: 10px; }
+.nb-pre.is-msg {
+    white-space: pre-wrap; font-family: inherit; direction: rtl; text-align: right;
+    font-size: 12px; line-height: 1.7;
+}
+
+.nb-log { display: grid; gap: 7px; }
+.nb-logrow { display: flex; gap: 8px; font-size: 11.5px; color: var(--ds-ink-2); }
+.nb-logd { flex: none; font-weight: 700; color: var(--ds-ink-3); font-variant-numeric: tabular-nums; }
+.nb-logt b { color: var(--ds-ink); font-weight: 700; }
+
+.nb-actions .nb-act.is-wide { grid-column: 1 / -1; }
+.nb-goalrow { display: flex; gap: 8px; align-items: stretch; margin-top: 8px; }
+.nb-goalrow .nb-input { flex: 1; }
+.nb-goalbtn { min-height: 48px; padding: 0 22px; flex: none; }
+.nb-primary.is-wa { background: #128c4b; box-shadow: 0 8px 18px rgba(18, 140, 75, 0.24); }
+
+/* ---------- حقول التاريخ: العرض دايماً يوم/شهر/سنة ---------- */
+
+.nb-datewrap { position: relative; }
+.nb-datebtn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    text-align: right;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--ds-ink);
+    background: #fff;
+}
+.nb-datebtn svg { width: 16px; height: 16px; color: var(--ds-ink-3); }
+.nb-datebtn span { flex: 1; font-variant-numeric: tabular-nums; }
+.nb-datebtn.is-empty span { color: var(--ds-ink-3); }
+.nb-datehidden {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.nb-offer-note {
+    display: flex;
+    gap: 7px;
+    align-items: flex-start;
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(217, 161, 47, 0.12);
+    border: 1px solid rgba(217, 161, 47, 0.28);
+    color: #7a5a12;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.6;
+}
+.nb-offer-note svg { width: 15px; height: 15px; flex: none; margin-top: 1px; }
