@@ -8,6 +8,11 @@ const STORE_KEY = 'clients.v1';
 const JOBS_KEY = 'jobs.v1';
 const SHEET_KEY = 'sheet.v1';
 const INSTALL_KEY = 'install.hidden.v1';
+const UNITS_KEY = 'units.v1';
+const VIEWS_KEY = 'viewings.v1';
+const DEALS_KEY = 'deals.v1';
+const GOAL_KEY = 'goal.v1';
+const TAB_IDS = ['today', 'all', 'units', 'viewings', 'deals', 'jobs', 'import', 'backup'];
 
 const STATUS_ORDER = ['new', 'contacted', 'offer', 'booked', 'lost'];
 const STATUS_LABEL = {
@@ -18,6 +23,13 @@ const STATUS_LABEL = {
   lost: 'خسرته'
 };
 const SOURCES = ['فيسبوك', 'واتساب', 'صاحب', 'معرض', 'إعلان'];
+const UNIT_KINDS = [{ id: 'first', label: 'أولي' }, { id: 'resale', label: 'ريسيل' }];
+const UNIT_KIND_LABEL = { first: 'أولي', resale: 'ريسيل' };
+const UNIT_STATUS_ORDER = ['available', 'reserved', 'sold'];
+const UNIT_STATUS_LABEL = { available: 'متاح', reserved: 'محجوز', sold: 'متباع' };
+const VIEW_RESULTS = ['لسه', 'مهتم', 'مش عاجبه', 'حجز'];
+const PRIORITIES = [{ id: 'high', label: 'مستعجل' }, { id: 'normal', label: 'عادي' }];
+const PRIORITY_LABEL = { high: 'مستعجل', normal: 'عادي' };
 
 const JOB_STATUS_ORDER = ['new', 'working', 'delivered', 'paid'];
 const JOB_STATUS_LABEL = { new: 'جديد', working: 'شغال فيه', delivered: 'اتسلم', paid: 'اتدفع' };
@@ -219,7 +231,10 @@ function text(value, max) {
 }
 
 function newClient() {
-  return { id: '', name: '', phone: '', source: '', want: '', budget: '', status: 'new', next: '', last: today(), notes: '' };
+  return {
+    id: '', name: '', phone: '', source: '', want: '', budget: '', status: 'new', next: '', last: today(), notes: '',
+    priority: 'normal', unitId: '', offerDown: '15', offerYears: '7', offerTouched: false, history: []
+  };
 }
 
 function cleanClient(raw, index) {
@@ -235,7 +250,16 @@ function cleanClient(raw, index) {
     status: status,
     next: text(row.next, 10),
     last: text(row.last, 10),
-    notes: text(row.notes, 600)
+    notes: text(row.notes, 600),
+    priority: row.priority === 'high' ? 'high' : 'normal',
+    unitId: text(row.unitId, 60),
+    offerDown: text(String(row.offerDown == null ? '' : row.offerDown), 6),
+    offerYears: text(String(row.offerYears == null ? '' : row.offerYears), 6),
+    offerTouched: row.offerTouched === true,
+    history: Array.isArray(row.history) ? row.history.slice(-40).map((item) => {
+      const entry = item && typeof item === 'object' ? item : {};
+      return { d: text(entry.d, 10), k: text(entry.k, 40), t: text(entry.t, 300) };
+    }) : []
   };
 }
 
@@ -255,6 +279,63 @@ function cleanJob(raw, index) {
     due: text(row.due, 10),
     status: status,
     paidAt: text(row.paidAt, 10)
+  };
+}
+
+function newUnit() {
+  return { id: '', compound: '', area: '', type: '', size: '', price: '', kind: 'first', developer: '', delivery: '', status: 'available', notes: '' };
+}
+
+function cleanUnit(raw, index) {
+  const row = raw && typeof raw === 'object' ? raw : {};
+  return {
+    id: text(row.id, 60) || 'u-restored-' + Date.now().toString(36) + '-' + index,
+    compound: text(row.compound, 80),
+    area: text(row.area, 60),
+    type: text(row.type, 60),
+    size: text(String(row.size == null ? '' : row.size), 20),
+    price: text(String(row.price == null ? '' : row.price), 20),
+    kind: row.kind === 'resale' ? 'resale' : 'first',
+    developer: text(row.developer, 80),
+    delivery: text(row.delivery, 20),
+    status: UNIT_STATUS_ORDER.indexOf(row.status) !== -1 ? row.status : 'available',
+    notes: text(row.notes, 300)
+  };
+}
+
+function newViewing() {
+  return { id: '', clientId: '', unitId: '', date: today(), time: '', result: '', note: '' };
+}
+
+function cleanViewing(raw, index) {
+  const row = raw && typeof raw === 'object' ? raw : {};
+  return {
+    id: text(row.id, 60) || 'v-restored-' + Date.now().toString(36) + '-' + index,
+    clientId: text(row.clientId, 60),
+    unitId: text(row.unitId, 60),
+    date: text(row.date, 10) || today(),
+    time: text(row.time, 10),
+    result: text(row.result, 30),
+    note: text(row.note, 300)
+  };
+}
+
+function newDeal() {
+  return { id: '', clientId: '', unitId: '', bookingDate: today(), bookingValue: '', contractDate: '', commission: '', collected: '', collectedAt: '' };
+}
+
+function cleanDeal(raw, index) {
+  const row = raw && typeof raw === 'object' ? raw : {};
+  return {
+    id: text(row.id, 60) || 'd-restored-' + Date.now().toString(36) + '-' + index,
+    clientId: text(row.clientId, 60),
+    unitId: text(row.unitId, 60),
+    bookingDate: text(row.bookingDate, 10),
+    bookingValue: text(String(row.bookingValue == null ? '' : row.bookingValue), 20),
+    contractDate: text(row.contractDate, 10),
+    commission: text(String(row.commission == null ? '' : row.commission), 20),
+    collected: text(String(row.collected == null ? '' : row.collected), 20),
+    collectedAt: text(row.collectedAt, 10)
   };
 }
 
@@ -525,12 +606,35 @@ function loadSheet() {
   return raw && typeof raw === 'object' ? Object.assign({}, EMPTY_SHEET, raw) : Object.assign({}, EMPTY_SHEET);
 }
 
+function loadUnits() {
+  const raw = readStore(UNITS_KEY, []);
+  return Array.isArray(raw) ? raw.map(cleanUnit) : [];
+}
+
+function loadViewings() {
+  const raw = readStore(VIEWS_KEY, []);
+  return Array.isArray(raw) ? raw.map(cleanViewing) : [];
+}
+
+function loadDeals() {
+  const raw = readStore(DEALS_KEY, []);
+  return Array.isArray(raw) ? raw.map(cleanDeal) : [];
+}
+
+function loadGoal() {
+  const raw = readStore(GOAL_KEY, null);
+  if (!raw || typeof raw !== 'object') return { amount: '', month: monthKey() };
+  return { amount: text(String(raw.amount == null ? '' : raw.amount), 12), month: text(raw.month, 7) || monthKey() };
+}
+
 /* ---------- الحالة ---------- */
 
 let clients = loadClients();
 let sheet = loadSheet();
 let jobs = loadJobs();
 let tab = clients.some(isDue) ? 'today' : 'all';
+const startTab = new URLSearchParams(window.location.search).get('tab');
+if (startTab && TAB_IDS.indexOf(startTab) !== -1) tab = startTab;
 let jobFilter = jobs.some(isUnpaid) ? 'unpaid' : 'all';
 let jobGroup = 'job';
 let jobDraft = null;
@@ -561,6 +665,26 @@ let installDismissed = readStore(INSTALL_KEY, false) === true;
 
 const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
 
+let units = loadUnits();
+let viewings = loadViewings();
+let deals = loadDeals();
+let goal = loadGoal();
+let goalInput = goal.amount || '';
+let unitDraft = null;
+let unitDraftIsNew = true;
+let unitError = '';
+let unitConfirmDelete = false;
+let viewingDraft = null;
+let viewingDraftIsNew = true;
+let viewError = '';
+let viewConfirmDelete = false;
+let dealDraft = null;
+let dealDraftIsNew = true;
+let dealError = '';
+let dealConfirmDelete = false;
+let offerId = '';
+let draftBase = null;
+
 /* ---------- قطع الواجهة ---------- */
 
 function statusChip(status) {
@@ -583,7 +707,7 @@ function clientCard(client) {
   const tel = telHref(client.phone);
   const wa = waHref(client.phone);
   const meta = [
-    client.budget ? 'ميزانية ' + client.budget : '',
+    client.budget ? 'ميزانية ' + (num(client.budget) ? money(num(client.budget)) : client.budget) : '',
     client.last ? 'آخر تواصل ' + shortDate(client.last) : ''
   ].filter(Boolean);
 
@@ -594,10 +718,12 @@ function clientCard(client) {
   return '<article class="nb-card' + (late ? ' is-late' : '') + (dueToday ? ' is-today' : '') + '">'
     + '<div class="nb-card-head">'
     + '<button type="button" class="nb-name" data-action="edit" data-id="' + esc(client.id) + '" title="تعديل بيانات العميل">' + esc(client.name || 'من غير اسم') + '</button>'
+    + (client.priority === 'high' ? '<span class="nb-chip p-high"><i class="nb-dot"></i>مستعجل</span>' : '')
     + statusChip(client.status)
     + '</div>'
     + (client.phone ? '<p class="nb-phone"><bdi dir="ltr">' + esc(client.phone) + '</bdi></p>' : '')
     + (client.want ? '<p class="nb-want">' + esc(client.want) + '</p>' : '')
+    + (unitById(client.unitId) ? '<p class="nb-unitline">' + ICON.wallet + esc(unitLine(unitById(client.unitId))) + '</p>' : '')
     + metaHTML
     + '<div class="nb-statusline">' + followUpHTML(client)
     + (client.source ? '<span class="nb-source">جاي من ' + esc(client.source) + '</span>' : '')
@@ -606,6 +732,7 @@ function clientCard(client) {
     + (tel ? '<a class="nb-act" href="' + esc(tel) + '">' + ICON.phone + 'اتصال</a>' : '')
     + (wa ? '<a class="nb-act is-wa" href="' + esc(wa) + '" target="_blank" rel="noreferrer">' + ICON.chat + 'واتساب</a>' : '')
     + '<button type="button" class="nb-act" data-action="edit" data-id="' + esc(client.id) + '">' + ICON.pencil + 'تعديل</button>'
+    + '<button type="button" class="nb-act is-pay is-wide" data-action="offer-open" data-id="' + esc(client.id) + '">' + ICON.brief + 'عرض السداد</button>'
     + '</div>'
     + '</article>';
 }
@@ -616,6 +743,23 @@ function emptyHTML(title, line, action) {
     + '<b>' + esc(title) + '</b>'
     + '<p>' + esc(line) + '</p>'
     + (action || '')
+    + '</div>';
+}
+
+function fullDate(iso) {
+  const parts = String(iso || '').split('-');
+  if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) return '';
+  return parts[2] + '/' + parts[1] + '/' + parts[0];
+}
+
+function dateFieldHTML(field, value, id) {
+  const fieldId = id || ('nb-' + field);
+  const shown = fullDate(value);
+  return '<div class="nb-datewrap">'
+    + '<button type="button" class="nb-input nb-datebtn' + (shown ? '' : ' is-empty') + '" data-action="pick-date" data-value="' + esc(fieldId) + '">'
+    + ICON.calendar + '<span dir="ltr">' + esc(shown || 'يوم/شهر/سنة') + '</span>'
+    + '</button>'
+    + '<input class="nb-datehidden" id="' + esc(fieldId) + '" data-field="' + esc(field) + '" type="date" value="' + esc(value) + '" tabindex="-1" aria-hidden="true">'
     + '</div>';
 }
 
@@ -661,19 +805,37 @@ function formHTML() {
     + fieldHTML('الحالة',
       '<div class="nb-chips nb-chips-status">' + STATUS_ORDER.map((status) => '<button type="button" class="nb-chipbtn s-' + status + '" data-action="status" data-value="' + status + '" aria-pressed="' + (d.status === status ? 'true' : 'false') + '">' + STATUS_LABEL[status] + '</button>').join('') + '</div>')
     + fieldHTML('متابعة يوم',
-      '<input id="nb-next" class="nb-input nb-ltr" data-field="next" type="date" dir="ltr" value="' + esc(d.next) + '">'
+      dateFieldHTML('next', d.next, 'nb-next')
       + '<div class="nb-chips">'
       + dateChips.map((chip) => '<button type="button" class="nb-chipbtn" data-action="next" data-value="' + chip.value + '" aria-pressed="' + (d.next === chip.value ? 'true' : 'false') + '">' + chip.label + '</button>').join('')
       + (d.next ? '<button type="button" class="nb-chipbtn" data-action="next" data-value="">امسح الميعاد</button>' : '')
       + '</div>', 'nb-next')
     + fieldHTML('آخر تواصل',
-      '<input id="nb-last" class="nb-input nb-ltr" data-field="last" type="date" dir="ltr" value="' + esc(d.last) + '">'
+      dateFieldHTML('last', d.last, 'nb-last')
       + '<div class="nb-chips"><button type="button" class="nb-chipbtn" data-action="last" data-value="' + today() + '" aria-pressed="' + (d.last === today() ? 'true' : 'false') + '">النهاردة</button></div>', 'nb-last')
     + '</div>'
 
     + '<div class="nb-fieldset">'
     + fieldHTML('ملاحظات', '<textarea id="nb-notes" class="nb-input nb-area" data-field="notes" rows="3" placeholder="قال إيه، وخايف من إيه">' + esc(d.notes) + '</textarea>', 'nb-notes')
     + '</div>'
+
+    + '<div class="nb-fieldset">'
+    + '<p class="nb-fieldset-title">الأولوية والوحدة</p>'
+    + fieldHTML('مستعجل ولا عادي', '<div class="nb-chips">' + PRIORITIES.map((item) => chipButton('priority', item.id, item.label, d.priority === item.id)).join('') + '</div>')
+    + fieldHTML('الوحدة المرشحة', selectHTML('unitId', unitOptions(), d.unitId, 'مفيش وحدة محددة'))
+    + '</div>'
+
+    + '<div class="nb-fieldset">'
+    + '<p class="nb-fieldset-title">عرض السداد</p>'
+    + fieldHTML('المقدم (%)', '<input class="nb-input nb-ltr" data-field="offerDown" inputmode="numeric" dir="ltr" value="' + esc(d.offerDown || '15') + '" placeholder="15">')
+    + fieldHTML('عدد السنين', '<input class="nb-input nb-ltr" data-field="offerYears" inputmode="numeric" dir="ltr" value="' + esc(d.offerYears || '7') + '" placeholder="7">')
+    + '</div>'
+
+    + (d.history && d.history.length
+      ? '<div class="nb-fieldset"><p class="nb-fieldset-title">سجل العميل</p><div class="nb-log">'
+        + d.history.slice(-8).reverse().map((entry) => '<div class="nb-logrow"><span class="nb-logd">' + esc(shortDate(entry.d)) + '</span><span class="nb-logt"><b>' + esc(entry.k) + '</b> ' + esc(entry.t) + '</span></div>').join('')
+        + '</div></div>'
+      : '')
 
     + (errorText ? '<p class="nb-error">' + ICON.alert + esc(errorText) + '</p>' : '')
 
@@ -819,9 +981,9 @@ function jobFormHTML() {
 
     + '<div class="nb-fieldset">'
     + '<p class="nb-fieldset-title">المواعيد</p>'
-    + fieldHTML('تاريخ الاتفاق', '<input id="nj-agreed" class="nb-input nb-ltr" data-field="agreed" type="date" dir="ltr" value="' + esc(d.agreed) + '">', 'nj-agreed')
+    + fieldHTML('تاريخ الاتفاق', dateFieldHTML('agreed', d.agreed, 'nj-agreed'), 'nj-agreed')
     + fieldHTML('ميعاد التسليم',
-      '<input id="nj-due" class="nb-input nb-ltr" data-field="due" type="date" dir="ltr" value="' + esc(d.due) + '">'
+      dateFieldHTML('due', d.due, 'nj-due')
       + '<div class="nb-chips">'
       + dateChips.map((chip) => '<button type="button" class="nb-chipbtn" data-action="job-due" data-value="' + chip.value + '" aria-pressed="' + (d.due === chip.value ? 'true' : 'false') + '">' + chip.label + '</button>').join('')
       + (d.due ? '<button type="button" class="nb-chipbtn" data-action="job-due" data-value="">امسح الميعاد</button>' : '')
@@ -849,7 +1011,7 @@ function headerHTML() {
   const dateLabel = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   return '<header class="nb-head">'
     + '<div><h1 class="nb-title">دفتر عملائي</h1><p class="nb-date">' + esc(dateLabel) + '</p></div>'
-    + '<button type="button" class="nb-add" data-action="' + (tab === 'jobs' ? 'add-job' : 'add') + '" aria-label="' + (tab === 'jobs' ? 'شغلانة جديدة' : 'عميل جديد') + '" title="' + (tab === 'jobs' ? 'شغلانة جديدة' : 'عميل جديد') + '">' + ICON.plus + '</button>'
+    + '<button type="button" class="nb-add" data-action="' + (tab === 'jobs' ? 'add-job' : tab === 'units' ? 'add-unit' : tab === 'viewings' ? 'add-viewing' : tab === 'deals' ? 'add-deal' : 'add') + '" aria-label="' + (tab === 'jobs' ? 'شغلانة جديدة' : tab === 'units' ? 'وحدة جديدة' : tab === 'viewings' ? 'معاينة جديدة' : tab === 'deals' ? 'صفقة جديدة' : 'عميل جديد') + '" title="' + (tab === 'jobs' ? 'شغلانة جديدة' : tab === 'units' ? 'وحدة جديدة' : tab === 'viewings' ? 'معاينة جديدة' : tab === 'deals' ? 'صفقة جديدة' : 'عميل جديد') + '">' + ICON.plus + '</button>'
     + '</header>';
 }
 
@@ -863,6 +1025,35 @@ function installHTML() {
 }
 
 function statsHTML() {
+  if (tab === 'units') {
+    const free = units.filter((unit) => unit.status === 'available').length;
+    const first = units.filter((unit) => unit.kind === 'first').length;
+    return '<section class="nb-stats is-4">'
+      + '<div class="nb-stat"><span class="nb-stat-n">' + units.length + '</span><span class="nb-stat-l">كل الوحدات</span></div>'
+      + '<div class="nb-stat' + (free ? ' is-today' : '') + '"><span class="nb-stat-n">' + free + '</span><span class="nb-stat-l">متاحة</span></div>'
+      + '<div class="nb-stat"><span class="nb-stat-n">' + first + '</span><span class="nb-stat-l">أولي</span></div>'
+      + '<div class="nb-stat"><span class="nb-stat-n">' + (units.length - first) + '</span><span class="nb-stat-l">ريسيل</span></div>'
+      + '</section>';
+  }
+  if (tab === 'viewings') {
+    const week = viewingsThisWeek();
+    const todayCount = viewings.filter((item) => item.date === today()).length;
+    const open = viewings.filter((item) => !item.result && item.date <= today()).length;
+    return '<section class="nb-stats is-4">'
+      + '<div class="nb-stat"><span class="nb-stat-n">' + viewings.length + '</span><span class="nb-stat-l">كل المعاينات</span></div>'
+      + '<div class="nb-stat"><span class="nb-stat-n">' + week + '</span><span class="nb-stat-l">الأسبوع ده</span></div>'
+      + '<div class="nb-stat' + (todayCount ? ' is-today' : '') + '"><span class="nb-stat-n">' + todayCount + '</span><span class="nb-stat-l">النهاردة</span></div>'
+      + '<div class="nb-stat' + (open ? ' is-late' : '') + '"><span class="nb-stat-n">' + open + '</span><span class="nb-stat-l">مستنية نتيجة</span></div>'
+      + '</section>';
+  }
+  if (tab === 'deals') {
+    const totals = commissionTotals();
+    return '<section class="nb-stats">'
+      + '<div class="nb-stat"><span class="nb-stat-n">' + money(totals.due) + '</span><span class="nb-stat-l">عمولة مستحقة</span></div>'
+      + '<div class="nb-stat is-today"><span class="nb-stat-n">' + money(totals.got) + '</span><span class="nb-stat-l">محصل</span></div>'
+      + '<div class="nb-stat' + (totals.left ? ' is-late' : '') + '"><span class="nb-stat-n">' + money(totals.left) + '</span><span class="nb-stat-l">متبقي</span></div>'
+      + '</section>';
+  }
   if (tab === 'jobs') {
     const owed = unpaidTotal(jobs);
     const owing = [];
@@ -879,10 +1070,11 @@ function statsHTML() {
   }
   const late = clients.filter((client) => isOpen(client) && client.next && daysFromToday(client.next) < 0).length;
   const todayCount = clients.filter((client) => isOpen(client) && client.next && daysFromToday(client.next) === 0).length;
-  return '<section class="nb-stats">'
+  return '<section class="nb-stats is-4">'
     + '<div class="nb-stat"><span class="nb-stat-n">' + clients.length + '</span><span class="nb-stat-l">كل العملاء</span></div>'
     + '<div class="nb-stat' + (late ? ' is-late' : '') + '"><span class="nb-stat-n">' + late + '</span><span class="nb-stat-l">متابعة فاتت</span></div>'
     + '<div class="nb-stat' + (todayCount ? ' is-today' : '') + '"><span class="nb-stat-n">' + todayCount + '</span><span class="nb-stat-l">متابعة النهاردة</span></div>'
+    + '<div class="nb-stat"><span class="nb-stat-n">' + viewingsThisWeek() + '</span><span class="nb-stat-l">معاينات الأسبوع</span></div>'
     + '</section>';
 }
 
@@ -890,12 +1082,15 @@ function tabsHTML() {
   const dueCount = clients.filter(isDue).length;
   const tabs = [
     { id: 'today', label: 'النهاردة', badge: dueCount },
-    { id: 'jobs', label: 'الشغل', badge: 0 },
     { id: 'all', label: 'العملاء', badge: 0 },
+    { id: 'units', label: 'وحداتي', badge: 0 },
+    { id: 'viewings', label: 'معاينات', badge: 0 },
+    { id: 'deals', label: 'عمولات', badge: 0 },
+    { id: 'jobs', label: 'الشغل', badge: 0 },
     { id: 'import', label: 'استيراد', badge: 0 },
     { id: 'backup', label: 'النسخة', badge: 0 }
   ];
-  return '<nav class="nb-tabs is-5" role="tablist" aria-label="أقسام الدفتر">'
+  return '<nav class="nb-tabs is-8" role="tablist" aria-label="أقسام الدفتر">'
     + tabs.map((item) => '<button type="button" class="nb-tab" role="tab" data-action="tab" data-tab="' + item.id + '" aria-selected="' + (tab === item.id ? 'true' : 'false') + '">'
       + item.label + (item.badge ? '<span class="nb-count">' + item.badge + '</span>' : '') + '</button>').join('')
     + '</nav>';
@@ -904,13 +1099,13 @@ function tabsHTML() {
 function todayViewHTML() {
   const due = clients.filter(isDue).sort((a, b) => a.next.localeCompare(b.next));
   if (due.length === 0) {
-    return '<section class="nb-view">' + emptyHTML(
+    return '<section class="nb-view">' + goalCardHTML() + emptyHTML(
       clients.length ? 'مفيش متابعات النهاردة' : 'لسه مفيش عملاء',
       clients.length ? 'كل متابعاتك جاية في أيام جاية. افتح تاب العملاء لو عايز تبص على حد.' : 'ابدأ بأول عميل، أو استورد كل الليدز اللي جاية من إعلاناتك مرة واحدة.',
       clients.length ? '' : '<button type="button" class="nb-primary nb-inline" data-action="add">' + ICON.plus + 'أضف أول عميل</button>'
     ) + '</section>';
   }
-  return '<section class="nb-view"><div class="nb-list">' + due.map(clientCard).join('') + '</div></section>';
+  return '<section class="nb-view">' + goalCardHTML() + '<div class="nb-list">' + due.map(clientCard).join('') + '</div></section>';
 }
 
 function allViewHTML() {
@@ -1028,6 +1223,9 @@ function mainHTML() {
     + '<div><b>البيانات مش بتتحفظ على الموبايل</b><p>مفيش مساحة للتخزين. اعمل نسخة احتياطية من تاب النسخة بعد أي إضافة، وامسح مساحة على الموبايل.</p></div></div>';
 
   const view = tab === 'today' ? todayViewHTML()
+    : tab === 'units' ? unitsViewHTML()
+    : tab === 'viewings' ? viewingsViewHTML()
+    : tab === 'deals' ? dealsViewHTML()
     : tab === 'jobs' ? jobsViewHTML()
     : tab === 'all' ? allViewHTML()
       : tab === 'import' ? importViewHTML()
@@ -1044,7 +1242,7 @@ const app = document.getElementById('app');
 function render() {
   app.innerHTML = '<div class="nb">'
     + (toast ? '<div class="nb-toast" role="status">' + ICON.check + esc(toast) + '</div>' : '')
-    + (draft ? formHTML() : jobDraft ? jobFormHTML() : mainHTML())
+    + (draft ? formHTML() : jobDraft ? jobFormHTML() : unitDraft ? unitFormHTML() : viewingDraft ? viewingFormHTML() : dealDraft ? dealFormHTML() : offerId ? offerViewHTML() : mainHTML())
     + '</div>';
 }
 
@@ -1063,6 +1261,7 @@ function say(message) {
 
 function openForm(client, isNew) {
   draft = client;
+  draftBase = JSON.parse(JSON.stringify(client));
   draftIsNew = isNew;
   errorText = '';
   dirty = false;
@@ -1116,8 +1315,18 @@ function saveDraft() {
     source: draft.source.trim(),
     notes: draft.notes.trim()
   });
+  const history = Array.isArray(record.history) ? record.history.slice() : [];
   if (draftIsNew) {
     record.id = 'c-' + Date.now().toString(36);
+    if (record.notes) history.push({ d: today(), k: 'أول كلام', t: record.notes });
+  } else if (draftBase) {
+    if (draftBase.status !== record.status) history.push({ d: today(), k: 'الحالة', t: 'بقت ' + STATUS_LABEL[record.status] });
+    if (draftBase.next !== record.next) history.push({ d: today(), k: 'المتابعة', t: record.next ? 'الميعاد الجديد ' + shortDate(record.next) : 'اتشال الميعاد' });
+    if (draftBase.notes !== record.notes && record.notes) history.push({ d: today(), k: 'ملاحظة', t: record.notes });
+  }
+  if (String(record.offerDown) !== '15' || String(record.offerYears) !== '7') record.offerTouched = true;
+  record.history = history.slice(-40);
+  if (draftIsNew) {
     clients = [record].concat(clients);
   } else {
     clients = clients.map((client) => (client.id === record.id ? record : client));
@@ -1391,7 +1600,16 @@ function unlinkSheet() {
 /* ---------- النسخة الاحتياطية ---------- */
 
 function backupPayload() {
-  return { v: 2, savedAt: new Date().toISOString(), clients: clients, jobs: jobs };
+  return {
+    v: 3,
+    savedAt: new Date().toISOString(),
+    clients: clients,
+    jobs: jobs,
+    units: units,
+    viewings: viewings,
+    deals: deals,
+    goal: goal
+  };
 }
 
 function backupText() {
@@ -1471,6 +1689,16 @@ function restoreBackup() {
       jobs = nextJobs;
       writeStore(JOBS_KEY, jobs);
     }
+    if (parsed && !Array.isArray(parsed)) {
+      if (Array.isArray(parsed.units)) { units = parsed.units.map(cleanUnit); writeStore(UNITS_KEY, units); }
+      if (Array.isArray(parsed.viewings)) { viewings = parsed.viewings.map(cleanViewing); writeStore(VIEWS_KEY, viewings); }
+      if (Array.isArray(parsed.deals)) { deals = parsed.deals.map(cleanDeal); writeStore(DEALS_KEY, deals); }
+      if (parsed.goal && typeof parsed.goal === 'object') {
+        goal = { amount: text(String(parsed.goal.amount == null ? '' : parsed.goal.amount), 12), month: text(parsed.goal.month, 7) || monthKey() };
+        goalInput = goal.amount;
+        writeStore(GOAL_KEY, goal);
+      }
+    }
     restoreStep = 0;
     restoreText = '';
     restoreNote = nextJobs
@@ -1498,6 +1726,659 @@ async function installApp() {
   render();
 }
 
+/* ============================================================
+   v2 — زيادة على نفس الدفتر: وحداتي، معاينات، عمولات، عرض السداد
+   نفس مفاتيح التخزين القديمة زي ما هي، والجديد في مفاتيح لوحده.
+   ============================================================ */
+
+function num(value) {
+  const raw = String(value == null ? '' : value).replace(/[^\d.]/g, '');
+  if (!raw) return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function monthKey(date) {
+  const d = date || new Date();
+  return d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+}
+
+const MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+
+function monthName(key) {
+  const parts = String(key || '').split('-');
+  const index = Number(parts[1]);
+  return MONTH_NAMES[index - 1] || MONTH_NAMES[new Date().getMonth()];
+}
+
+function daysLeftInMonth() {
+  const now = new Date();
+  const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+  return Math.max(0, end.getDate() - now.getDate());
+}
+
+function weekStart() {
+  const now = new Date();
+  const back = (now.getDay() + 1) % 7;
+  return dateStr(new Date(now.getFullYear(), now.getMonth(), now.getDate() - back));
+}
+
+function unitById(id) {
+  const found = units.filter((unit) => unit.id === id);
+  return found.length ? found[0] : null;
+}
+
+function clientById(id) {
+  const found = clients.filter((client) => client.id === id);
+  return found.length ? found[0] : null;
+}
+
+function unitLine(unit) {
+  if (!unit) return '';
+  return [unit.compound, unit.type, unit.size ? unit.size + ' م²' : ''].filter(Boolean).join(' · ');
+}
+
+function unitOptions() {
+  return units.map((unit) => ({ value: unit.id, label: unitLine(unit) || 'وحدة' }));
+}
+
+function clientOptions() {
+  return clients.map((client) => ({ value: client.id, label: client.name || 'من غير اسم' }));
+}
+
+function selectHTML(field, options, value, placeholder) {
+  return '<select class="nb-input nb-select" data-field="' + field + '">'
+    + '<option value="">' + esc(placeholder || 'مفيش') + '</option>'
+    + options.map((item) => '<option value="' + esc(item.value) + '"' + (item.value === value ? ' selected' : '') + '>' + esc(item.label) + '</option>').join('')
+    + '</select>';
+}
+
+function chipButton(action, value, label, active, extraClass) {
+  return '<button type="button" class="nb-chipbtn' + (extraClass ? ' ' + extraClass : '') + '" data-action="' + action + '" data-value="' + esc(value) + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + esc(label) + '</button>';
+}
+
+function collectedThisMonth() {
+  const key = monthKey();
+  return deals.reduce((sum, deal) => sum + (String(deal.collectedAt || '').slice(0, 7) === key ? num(deal.collected) : 0), 0);
+}
+
+function commissionTotals() {
+  let due = 0;
+  let got = 0;
+  deals.forEach((deal) => { due += num(deal.commission); got += num(deal.collected); });
+  return { due: due, got: got, left: Math.max(0, due - got) };
+}
+
+function viewingsThisWeek() {
+  const start = weekStart();
+  return viewings.filter((item) => item.date >= start).length;
+}
+
+function offerCalc(client) {
+  const unit = client ? unitById(client.unitId) : null;
+  const price = unit ? num(unit.price) : 0;
+  const down = num(client && client.offerDown) || 15;
+  const years = num(client && client.offerYears) || 7;
+  const months = years * 12;
+  const downAmount = Math.round(price * down / 100);
+  const rest = Math.max(0, price - downAmount);
+  const monthly = months ? Math.round(rest / months) : 0;
+  return {
+    unit: unit,
+    price: price,
+    down: down,
+    years: years,
+    downAmount: downAmount,
+    monthly: monthly,
+    yearOne: downAmount + monthly * 12,
+    delivery: unit ? unit.delivery : ''
+  };
+}
+
+function offerMessage(client) {
+  const calc = offerCalc(client);
+  const lines = [];
+  const unitText = calc.unit ? [calc.unit.compound, calc.unit.size ? calc.unit.size + ' متر' : ''].filter(Boolean).join(' ') : 'الوحدة';
+  lines.push('أهلاً ' + (client.name || '') + '، بخصوص ' + unitText + ':');
+  if (calc.price) lines.push('السعر ' + money(calc.price) + ' جنيه');
+  if (calc.downAmount) lines.push('المقدم ' + calc.down + ' في المية = ' + money(calc.downAmount) + ' جنيه');
+  if (calc.monthly) lines.push('القسط الشهري ' + money(calc.monthly) + ' جنيه على ' + calc.years + ' سنين');
+  if (calc.yearOne) lines.push('يعني أول سنة بتدفع ' + money(calc.yearOne) + ' جنيه بس');
+  if (calc.delivery) lines.push('الاستلام ' + calc.delivery);
+  lines.push('');
+  lines.push('ملحوظة: الأرقام دي تقديرية وعلى أقساط متساوية، وبتتأكد من عرض المطور الحقيقي قبل أي حجز.');
+  return lines.join('\n');
+}
+
+function goalCardHTML() {
+  const amount = num(goal.amount);
+  if (!amount) {
+    return '<div class="nb-goal is-empty">'
+      + '<div class="nb-goal-head"><span class="nb-goal-title">هدف الشهر</span>'
+      + '<button type="button" class="nb-goal-set" data-action="tab" data-tab="deals">حدد هدفك</button></div>'
+      + '<p class="nb-goal-hint">حدد هدف العمولة بتاع الشهر، والدفتر يحسبلك فاضلك كام.</p>'
+      + '</div>';
+  }
+  const got = collectedThisMonth();
+  const pct = Math.min(100, Math.round(got / amount * 100));
+  const left = Math.max(0, amount - got);
+  return '<div class="nb-goal">'
+    + '<div class="nb-goal-head"><span class="nb-goal-title">هدف ' + esc(monthName(goal.month || monthKey())) + '</span>'
+    + '<span class="nb-goal-val">' + money(amount) + ' <small>جنيه عمولة</small></span></div>'
+    + '<div class="nb-goal-bar"><i style="width:' + pct + '%"></i></div>'
+    + '<div class="nb-goal-foot"><span>محصل <b>' + money(got) + '</b> · ' + pct + '%</span><span>فاضلك <b>' + money(left) + '</b> في ' + daysLeftInMonth() + ' يوم</span></div>'
+    + '</div>';
+}
+
+/* ---------- الوحدات ---------- */
+
+function unitRowHTML(unit) {
+  const price = num(unit.price);
+  const nextStatus = unit.status === 'available' ? 'reserved' : unit.status === 'reserved' ? 'sold' : 'available';
+  const nextLabel = unit.status === 'available' ? 'احجزها' : unit.status === 'reserved' ? 'اتنزلت' : 'رجّعها متاحة';
+  return '<article class="nb-card is-unit">'
+    + '<div class="nb-card-head">'
+    + '<button type="button" class="nb-name" data-action="unit-edit" data-id="' + esc(unit.id) + '">' + esc(unit.compound || 'وحدة من غير اسم') + '</button>'
+    + '<span class="nb-chip k-' + unit.kind + '"><i class="nb-dot"></i>' + UNIT_KIND_LABEL[unit.kind] + '</span>'
+    + '</div>'
+    + ([unit.type, unit.size ? unit.size + ' م²' : ''].filter(Boolean).length ? '<p class="nb-want">' + esc([unit.type, unit.size ? unit.size + ' م²' : ''].filter(Boolean).join(' · ')) + '</p>' : '')
+    + '<div class="nb-statusline">'
+    + '<span class="nb-when">' + ICON.wallet + (price ? money(price) + ' جنيه' : 'مفيش سعر') + '</span>'
+    + '<span class="nb-source">' + esc(UNIT_STATUS_LABEL[unit.status]) + (unit.area ? ' · ' + esc(unit.area) : '') + '</span>'
+    + '</div>'
+    + '<div class="nb-actions">'
+    + '<button type="button" class="nb-act" data-action="unit-edit" data-id="' + esc(unit.id) + '">' + ICON.pencil + 'تعديل</button>'
+    + '<button type="button" class="nb-act" data-action="unit-status" data-id="' + esc(unit.id) + '" data-value="' + nextStatus + '">' + ICON.check + nextLabel + '</button>'
+    + '</div>'
+    + '</article>';
+}
+
+function unitsViewHTML() {
+  if (units.length === 0) {
+    return '<section class="nb-view">' + emptyHTML(
+      'مفيش وحدات لسه',
+      'ضيف الوحدات اللي بتشغلها: الكمبوند، المساحة، السعر، وأولي ولا ريسيل. بعد كده تربط أي عميل بوحدة وتعملله عرض سداد في ثانية.',
+      '<button type="button" class="nb-primary nb-inline" data-action="add-unit">' + ICON.plus + 'أضف وحدة</button>'
+    ) + '</section>';
+  }
+  const rows = units.slice().sort((a, b) => (a.compound || '').localeCompare(b.compound || '', 'ar'));
+  return '<section class="nb-view">'
+    + '<div class="nb-viewhead"><h2 class="nb-viewtitle">وحداتي</h2><span class="nb-viewmeta">' + units.length + ' وحدة</span></div>'
+    + '<div class="nb-list">' + rows.map(unitRowHTML).join('') + '</div>'
+    + '<button type="button" class="nb-addrow" data-action="add-unit">' + ICON.plus + 'أضف وحدة</button>'
+    + '</section>';
+}
+
+/* ---------- المعاينات ---------- */
+
+function viewingRowHTML(item) {
+  const client = clientById(item.clientId);
+  const unit = unitById(item.unitId);
+  const late = item.date < today() && !item.result;
+  return '<article class="nb-card' + (late ? ' is-late' : '') + '">'
+    + '<div class="nb-card-head">'
+    + '<button type="button" class="nb-name" data-action="view-edit" data-id="' + esc(item.id) + '">' + esc(client ? client.name : 'من غير عميل') + '</button>'
+    + (item.result ? '<span class="nb-chip ' + (item.result === 'مهتم' || item.result === 'حجز' ? 'v-done' : item.result === 'مش عاجبه' ? 'p-high' : 'v-open') + '"><i class="nb-dot"></i>' + esc(item.result) + '</span>' : '<span class="nb-chip v-open"><i class="nb-dot"></i>مستنية نتيجة</span>')
+    + '</div>'
+    + (unit ? '<p class="nb-want">' + esc(unitLine(unit)) + '</p>' : '')
+    + '<div class="nb-statusline">'
+    + '<span class="nb-when' + (late ? ' is-late' : item.date === today() ? ' is-today' : '') + '">' + ICON.calendar + esc(shortDate(item.date)) + (item.time ? ' · ' + esc(item.time) : '') + '</span>'
+    + '<span class="nb-source">' + (item.date === today() ? 'النهاردة' : item.date > today() ? 'جاية' : 'فاتت') + '</span>'
+    + '</div>'
+    + (item.note ? '<p class="nb-meta"><span>' + esc(item.note) + '</span></p>' : '')
+    + '<div class="nb-actions">'
+    + '<button type="button" class="nb-act" data-action="view-edit" data-id="' + esc(item.id) + '">' + ICON.pencil + 'تعديل</button>'
+    + '</div>'
+    + '</article>';
+}
+
+function viewingsViewHTML() {
+  if (viewings.length === 0) {
+    return '<section class="nb-view">' + emptyHTML(
+      'مفيش معاينات لسه',
+      'كل معاينة تتسجل بميعادها ونتيجتها، عشان تعرف مين شاف إيه ووصل لفين.',
+      '<button type="button" class="nb-primary nb-inline" data-action="add-viewing">' + ICON.plus + 'سجل معاينة</button>'
+    ) + '</section>';
+  }
+  const rows = viewings.slice().sort((a, b) => (b.date + (b.time || '')).localeCompare(a.date + (a.time || '')));
+  return '<section class="nb-view">'
+    + '<div class="nb-viewhead"><h2 class="nb-viewtitle">المعاينات</h2><span class="nb-viewmeta">' + viewings.length + ' معاينة</span></div>'
+    + '<div class="nb-list">' + rows.map(viewingRowHTML).join('') + '</div>'
+    + '<button type="button" class="nb-addrow" data-action="add-viewing">' + ICON.plus + 'سجل معاينة</button>'
+    + '</section>';
+}
+
+/* ---------- العمولات ---------- */
+
+function dealRowHTML(deal) {
+  const client = clientById(deal.clientId);
+  const unit = unitById(deal.unitId);
+  const due = num(deal.commission);
+  const got = num(deal.collected);
+  const left = Math.max(0, due - got);
+  return '<article class="nb-card">'
+    + '<div class="nb-card-head">'
+    + '<button type="button" class="nb-name" data-action="deal-edit" data-id="' + esc(deal.id) + '">' + esc(client ? client.name : 'من غير عميل') + '</button>'
+    + (left ? '<span class="nb-chip p-high"><i class="nb-dot"></i>فاضل ' + money(left) + '</span>' : '<span class="nb-chip v-done"><i class="nb-dot"></i>اتقبضت</span>')
+    + '</div>'
+    + (unit ? '<p class="nb-want">' + esc(unitLine(unit)) + '</p>' : '')
+    + '<div class="nb-dealnums">'
+    + '<div><span>العمولة</span><b>' + money(due) + '</b></div>'
+    + '<div><span>محصل</span><b>' + money(got) + '</b></div>'
+    + '<div><span>فاضل</span><b class="' + (left ? 'is-red' : '') + '">' + money(left) + '</b></div>'
+    + '</div>'
+    + '<div class="nb-statusline">'
+    + '<span class="nb-when">' + ICON.calendar + (deal.contractDate ? 'تعاقد ' + esc(shortDate(deal.contractDate)) : deal.bookingDate ? 'حجز ' + esc(shortDate(deal.bookingDate)) : 'مفيش تاريخ') + '</span>'
+    + (deal.collectedAt ? '<span class="nb-source">اتقبض ' + esc(shortDate(deal.collectedAt)) + '</span>' : '')
+    + '</div>'
+    + '<div class="nb-actions">'
+    + '<button type="button" class="nb-act" data-action="deal-edit" data-id="' + esc(deal.id) + '">' + ICON.pencil + 'تعديل</button>'
+    + (left ? '<button type="button" class="nb-act is-pay" data-action="deal-collect" data-id="' + esc(deal.id) + '">' + ICON.wallet + 'قبضت الباقي</button>' : '')
+    + '</div>'
+    + '</article>';
+}
+
+function dealsViewHTML() {
+  const totals = commissionTotals();
+  const goalAmount = num(goal.amount);
+  const goalBlock = '<div class="nb-block">'
+    + '<p class="nb-blocktitle">هدف الشهر</p>'
+    + '<p class="nb-note">حدد هدف العمولة بتاع الشهر. اللي بيتحسب في الهدف هو اللي بتقبضه فعلاً.</p>'
+    + '<div class="nb-goalrow"><input class="nb-input nb-ltr" data-field="goal" inputmode="numeric" dir="ltr" value="' + esc(goal.amount || '') + '" placeholder="40000">'
+    + '<button type="button" class="nb-primary nb-goalbtn" data-action="goal-save">حفظ</button></div>'
+    + (goalAmount ? '<p class="nb-note">محصل الشهر ده: <b>' + money(collectedThisMonth()) + '</b> من ' + money(goalAmount) + ' جنيه.</p>' : '')
+    + '</div>';
+
+  if (deals.length === 0) {
+    return '<section class="nb-view">' + goalBlock
+      + '<div class="nb-empty">'
+      + '<span class="nb-empty-icon">' + ICON.wallet + '</span>'
+      + '<b>مفيش عمولات لسه</b>'
+      + '<p>كل صفقة تتسجل بعمولتها، وتعرف منها المحصل والمتبقي.</p>'
+      + '<button type="button" class="nb-primary nb-inline" data-action="add-deal">' + ICON.plus + 'سجل صفقة</button>'
+      + '</div></section>';
+  }
+  const rows = deals.slice().sort((a, b) => (b.contractDate || b.bookingDate || '').localeCompare(a.contractDate || a.bookingDate || ''));
+  return '<section class="nb-view">'
+    + goalBlock
+    + '<div class="nb-list">' + rows.map(dealRowHTML).join('') + '</div>'
+    + '<button type="button" class="nb-addrow" data-action="add-deal">' + ICON.plus + 'سجل صفقة</button>'
+    + '</section>';
+}
+
+/* ---------- فورم الوحدة ---------- */
+
+function unitFormHTML() {
+  const d = unitDraft;
+  return '<div class="nb-form" id="nb-form">'
+    + '<div class="nb-form-head">'
+    + '<button type="button" class="nb-back" data-action="unit-cancel" aria-label="رجوع">' + ICON.back + '</button>'
+    + '<div class="nb-form-heading">'
+    + '<h2 class="nb-form-title">' + (unitDraftIsNew ? 'وحدة جديدة' : 'تعديل الوحدة') + '</h2>'
+    + '<p class="nb-form-sub">' + esc(unitDraftIsNew ? 'الكمبوند والسعر أهم حاجة، والباقي كمّله بعدين' : (d.compound || 'بيانات الوحدة')) + '</p>'
+    + '</div></div>'
+    + '<div class="nb-fieldset">'
+    + fieldHTML('الكمبوند', '<input class="nb-input" data-field="compound" value="' + esc(d.compound) + '" placeholder="كمبوند الياسمين" autocomplete="off">')
+    + fieldHTML('المنطقة', '<input class="nb-input" data-field="area" value="' + esc(d.area) + '" placeholder="المنصورة الجديدة" autocomplete="off">')
+    + '</div>'
+    + '<div class="nb-fieldset">'
+    + fieldHTML('نوع الوحدة', '<input class="nb-input" data-field="type" value="' + esc(d.type) + '" placeholder="شقة ٣ غرف" autocomplete="off">')
+    + fieldHTML('المساحة (م²)', '<input class="nb-input nb-ltr" data-field="size" inputmode="numeric" dir="ltr" value="' + esc(d.size) + '" placeholder="120" autocomplete="off">')
+    + fieldHTML('السعر (جنيه)', '<input class="nb-input nb-ltr" data-field="price" inputmode="numeric" dir="ltr" value="' + esc(d.price) + '" placeholder="2100000" autocomplete="off">')
+    + '</div>'
+    + '<div class="nb-fieldset">'
+    + fieldHTML('أولي ولا ريسيل', '<div class="nb-chips">' + UNIT_KINDS.map((kind) => chipButton('unit-kind', kind.id, kind.label, d.kind === kind.id)).join('') + '</div>')
+    + fieldHTML('المطور', '<input class="nb-input" data-field="developer" value="' + esc(d.developer) + '" placeholder="اسم المطور" autocomplete="off">')
+    + fieldHTML('الاستلام', '<input class="nb-input" data-field="delivery" value="' + esc(d.delivery) + '" placeholder="2028" autocomplete="off">')
+    + '</div>'
+    + '<div class="nb-fieldset">'
+    + '<p class="nb-fieldset-title">حالة الوحدة</p>'
+    + fieldHTML('', '<div class="nb-chips">' + UNIT_STATUS_ORDER.map((status) => chipButton('unit-state', status, UNIT_STATUS_LABEL[status], d.status === status)).join('') + '</div>')
+    + fieldHTML('ملاحظات', '<textarea class="nb-input nb-area" data-field="notes" rows="2" placeholder="الدور، الجنينة، أي حاجة مهمة">' + esc(d.notes) + '</textarea>')
+    + '</div>'
+    + (unitError ? '<p class="nb-error">' + ICON.alert + esc(unitError) + '</p>' : '')
+    + '<div class="nb-form-actions">'
+    + '<button type="button" class="nb-primary" data-action="unit-save">' + (unitDraftIsNew ? 'حفظ الوحدة' : 'حفظ التعديلات') + '</button>'
+    + '<button type="button" class="nb-secondary" data-action="unit-cancel">إلغاء</button>'
+    + '</div>'
+    + (unitDraftIsNew ? '' : '<button type="button" class="nb-danger" data-action="unit-delete">' + (unitConfirmDelete ? 'متأكد؟ دوس تاني للمسح' : 'امسح الوحدة') + '</button>')
+    + '</div>';
+}
+
+/* ---------- فورم المعاينة ---------- */
+
+function viewingFormHTML() {
+  const d = viewingDraft;
+  return '<div class="nb-form" id="nb-form">'
+    + '<div class="nb-form-head">'
+    + '<button type="button" class="nb-back" data-action="view-cancel" aria-label="رجوع">' + ICON.back + '</button>'
+    + '<div class="nb-form-heading">'
+    + '<h2 class="nb-form-title">' + (viewingDraftIsNew ? 'معاينة جديدة' : 'تعديل المعاينة') + '</h2>'
+    + '<p class="nb-form-sub">' + esc(viewingDraftIsNew ? 'مين شاف إيه، وطلع بإيه' : 'سجل المعاينة') + '</p>'
+    + '</div></div>'
+    + '<div class="nb-fieldset">'
+    + fieldHTML('العميل', selectHTML('clientId', clientOptions(), d.clientId, 'اختار عميل'), 'nb-v-client')
+    + fieldHTML('الوحدة', selectHTML('unitId', unitOptions(), d.unitId, 'مفيش وحدة محددة'), 'nb-v-unit')
+    + '</div>'
+    + '<div class="nb-fieldset">'
+    + fieldHTML('اليوم', dateFieldHTML('date', d.date, 'nb-vdate')
+      + '<div class="nb-chips">'
+      + chipButton('view-date', today(), 'النهاردة', d.date === today())
+      + chipButton('view-date', afterDays(1), 'بكرة', d.date === afterDays(1))
+      + chipButton('view-date', afterDays(3), 'بعد ٣ أيام', d.date === afterDays(3))
+      + '</div>')
+    + fieldHTML('الساعة', '<input class="nb-input nb-ltr" data-field="time" dir="ltr" value="' + esc(d.time) + '" placeholder="4:00 م" autocomplete="off">')
+    + '</div>'
+    + '<div class="nb-fieldset">'
+    + '<p class="nb-fieldset-title">النتيجة</p>'
+    + fieldHTML('', '<div class="nb-chips">' + VIEW_RESULTS.map((result) => chipButton('view-result', result, result, d.result === result)).join('') + '</div>')
+    + fieldHTML('ملاحظة', '<textarea class="nb-input nb-area" data-field="note" rows="2" placeholder="عجبه المكان، مستني عرض السداد">' + esc(d.note) + '</textarea>')
+    + '</div>'
+    + (viewError ? '<p class="nb-error">' + ICON.alert + esc(viewError) + '</p>' : '')
+    + '<div class="nb-form-actions">'
+    + '<button type="button" class="nb-primary" data-action="view-save">' + (viewingDraftIsNew ? 'حفظ المعاينة' : 'حفظ التعديلات') + '</button>'
+    + '<button type="button" class="nb-secondary" data-action="view-cancel">إلغاء</button>'
+    + '</div>'
+    + (viewingDraftIsNew ? '' : '<button type="button" class="nb-danger" data-action="view-delete">' + (viewConfirmDelete ? 'متأكد؟ دوس تاني للمسح' : 'امسح المعاينة') + '</button>')
+    + '</div>';
+}
+
+/* ---------- فورم الصفقة ---------- */
+
+function dealFormHTML() {
+  const d = dealDraft;
+  return '<div class="nb-form" id="nb-form">'
+    + '<div class="nb-form-head">'
+    + '<button type="button" class="nb-back" data-action="deal-cancel" aria-label="رجوع">' + ICON.back + '</button>'
+    + '<div class="nb-form-heading">'
+    + '<h2 class="nb-form-title">' + (dealDraftIsNew ? 'صفقة جديدة' : 'تعديل الصفقة') + '</h2>'
+    + '<p class="nb-form-sub">' + esc(dealDraftIsNew ? 'العمولة والمحصّل، والدفتر يحسب الباقي' : 'بيانات الصفقة') + '</p>'
+    + '</div></div>'
+    + '<div class="nb-fieldset">'
+    + fieldHTML('العميل', selectHTML('clientId', clientOptions(), d.clientId, 'اختار عميل'))
+    + fieldHTML('الوحدة', selectHTML('unitId', unitOptions(), d.unitId, 'مفيش وحدة محددة'))
+    + '</div>'
+    + '<div class="nb-fieldset">'
+    + fieldHTML('قيمة الحجز (جنيه)', '<input class="nb-input nb-ltr" data-field="bookingValue" inputmode="numeric" dir="ltr" value="' + esc(d.bookingValue) + '" placeholder="300000" autocomplete="off">')
+    + fieldHTML('العمولة (جنيه)', '<input class="nb-input nb-ltr" data-field="commission" inputmode="numeric" dir="ltr" value="' + esc(d.commission) + '" placeholder="45000" autocomplete="off">')
+    + '</div>'
+    + '<div class="nb-fieldset">'
+    + fieldHTML('تاريخ الحجز', dateFieldHTML('bookingDate', d.bookingDate, 'nb-booking'))
+    + fieldHTML('تاريخ التعاقد', dateFieldHTML('contractDate', d.contractDate, 'nb-contract'))
+    + '</div>'
+    + '<div class="nb-fieldset">'
+    + '<p class="nb-fieldset-title">الفلوس</p>'
+    + fieldHTML('اتقبض منها (جنيه)', '<input class="nb-input nb-ltr" data-field="collected" inputmode="numeric" dir="ltr" value="' + esc(d.collected) + '" placeholder="0" autocomplete="off">')
+    + fieldHTML('تاريخ القبض', dateFieldHTML('collectedAt', d.collectedAt, 'nb-collected')
+      + '<div class="nb-chips">' + chipButton('deal-collected-today', today(), 'النهاردة', d.collectedAt === today()) + '</div>')
+    + '</div>'
+    + (dealError ? '<p class="nb-error">' + ICON.alert + esc(dealError) + '</p>' : '')
+    + '<div class="nb-form-actions">'
+    + '<button type="button" class="nb-primary" data-action="deal-save">' + (dealDraftIsNew ? 'حفظ الصفقة' : 'حفظ التعديلات') + '</button>'
+    + '<button type="button" class="nb-secondary" data-action="deal-cancel">إلغاء</button>'
+    + '</div>'
+    + (dealDraftIsNew ? '' : '<button type="button" class="nb-danger" data-action="deal-delete">' + (dealConfirmDelete ? 'متأكد؟ دوس تاني للمسح' : 'امسح الصفقة') + '</button>')
+    + '</div>';
+}
+
+/* ---------- عرض السداد ---------- */
+
+function offerViewHTML() {
+  const client = clientById(offerId);
+  if (!client) return mainHTML();
+  const calc = offerCalc(client);
+  const wa = waHref(client.phone);
+  const message = offerMessage(client);
+  const waLink = wa ? wa + '?text=' + encodeURIComponent(message) : '';
+
+  return '<div class="nb-form" id="nb-form">'
+    + '<div class="nb-form-head">'
+    + '<button type="button" class="nb-back" data-action="offer-close" aria-label="رجوع">' + ICON.back + '</button>'
+    + '<div class="nb-form-heading">'
+    + '<h2 class="nb-form-title">' + (client.offerTouched ? 'عرض السداد' : 'حساب تقديري') + '</h2>'
+    + '<p class="nb-form-sub">' + esc(client.name || 'عميل') + (calc.unit ? ' · ' + esc(unitLine(calc.unit)) : '') + '</p>'
+    + '</div></div>'
+
+    + (calc.price
+      ? '<div class="nb-offer">'
+        + '<p class="nb-offer-label">' + (client.offerTouched ? 'أول سنة بتدفع (جنيه)' : 'حساب تقديري · أول سنة بتدفع (جنيه)') + '</p>'
+        + '<p class="nb-offer-big">' + money(calc.yearOne) + '</p>'
+        + '<div class="nb-offer-rows">'
+        + '<div><span>سعر الوحدة</span><b>' + money(calc.price) + '</b></div>'
+        + '<div><span>المقدم <bdi dir="ltr">' + calc.down + '%</bdi></span><b>' + money(calc.downAmount) + '</b></div>'
+        + '<div><span>القسط الشهري</span><b>' + money(calc.monthly) + '</b></div>'
+        + '<div><span>على ' + calc.years + ' سنين</span><b>' + money(calc.monthly * 12) + ' في السنة</b></div>'
+        + (calc.delivery ? '<div><span>الاستلام</span><b>' + esc(calc.delivery) + '</b></div>' : '')
+        + '</div>'
+        + '</div>'
+      : '<div class="nb-block"><p class="nb-blocktitle">محتاج وحدة الأول</p><p class="nb-note">اختار الوحدة المرشحة من ملف العميل، أو ضيف وحدة من تاب وحداتي بسعرها، والعرض هيتحسب لوحده.</p><button type="button" class="nb-secondary" data-action="offer-pick">اختار الوحدة</button></div>')
+
+    + (client.offerTouched
+      ? ''
+      : '<p class="nb-offer-note">' + ICON.alert + 'المقدم 15% و7 سنين دي قيم مبدئية من الدفتر، مش شروط المطور. حط شروط الوحدة الحقيقية تحت، وبعدها يتحول لعرض سداد.</p>')
+    + '<div class="nb-fieldset">'
+    + '<p class="nb-fieldset-title">ظبط العرض</p>'
+    + fieldHTML('المقدم (%)', '<input class="nb-input nb-ltr" data-field="offerDown" inputmode="numeric" dir="ltr" value="' + esc(client.offerDown || '15') + '" placeholder="15">')
+    + fieldHTML('عدد السنين', '<input class="nb-input nb-ltr" data-field="offerYears" inputmode="numeric" dir="ltr" value="' + esc(client.offerYears || '7') + '" placeholder="7">')
+    + '</div>'
+
+    + '<div class="nb-block">'
+    + '<p class="nb-blocktitle">الرسالة جاهزة</p>'
+    + '<pre class="nb-pre is-msg" dir="rtl">' + esc(message) + '</pre>'
+    + (waLink ? '<a class="nb-primary nb-wa-wide is-wa" href="' + esc(waLink) + '" target="_blank" rel="noreferrer">' + ICON.chat + (client.offerTouched ? 'ابعت العرض على واتساب' : 'ابعت الحساب على واتساب') + '</a>' : '<p class="nb-note is-warn">مفيش رقم موبايل للعميل، ضيفه من ملفه الأول.</p>')
+    + '</div>'
+
+    + '<div class="nb-block">'
+    + '<p class="nb-blocktitle">لو قال غالي</p>'
+    + '<p class="nb-note">قوله: «المقدم ' + money(calc.downAmount) + ' جنيه بس، والباقي على ' + calc.years + ' سنين بقسط ' + money(calc.monthly) + ' في الشهر. يعني أول سنة ' + money(calc.yearOne) + ' جنيه، مش سعر الوحدة كله.»</p>'
+    + '</div>'
+    + '</div>';
+}
+
+/* ---------- تشغيل الوحدات ---------- */
+
+function openUnitForm(unit, isNew) {
+  unitDraft = unit;
+  unitDraftIsNew = isNew;
+  unitError = '';
+  unitConfirmDelete = false;
+  render();
+  window.setTimeout(() => {
+    const node = document.getElementById('nb-form');
+    if (node) node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, 60);
+}
+
+function patchUnit(values) {
+  if (!unitDraft) return;
+  Object.keys(values).forEach((key) => { unitDraft[key] = values[key]; });
+  render();
+}
+
+function closeUnitForm() {
+  unitDraft = null;
+  unitError = '';
+  unitConfirmDelete = false;
+  render();
+}
+
+function saveUnit() {
+  if (!unitDraft) return;
+  const compound = String(unitDraft.compound || '').trim();
+  if (!compound) {
+    unitError = 'اكتب اسم الكمبوند الأول';
+    render();
+    return;
+  }
+  const record = Object.assign({}, unitDraft, { compound: compound, price: String(num(unitDraft.price) || '') });
+  if (unitDraftIsNew) {
+    record.id = 'u-' + Date.now().toString(36);
+    units = [record].concat(units);
+  } else {
+    units = units.map((unit) => (unit.id === record.id ? record : unit));
+  }
+  writeStore(UNITS_KEY, units);
+  unitDraft = null;
+  unitError = '';
+  say(unitDraftIsNew ? 'الوحدة اتضافت' : 'الوحدة اتعدلت');
+}
+
+function deleteUnit() {
+  if (!unitDraft) return;
+  if (!unitConfirmDelete) {
+    unitConfirmDelete = true;
+    render();
+    return;
+  }
+  units = units.filter((unit) => unit.id !== unitDraft.id);
+  writeStore(UNITS_KEY, units);
+  unitDraft = null;
+  unitConfirmDelete = false;
+  say('الوحدة اتمسحت');
+}
+
+/* ---------- تشغيل المعاينات ---------- */
+
+function openViewingForm(item, isNew) {
+  viewingDraft = item;
+  viewingDraftIsNew = isNew;
+  viewError = '';
+  viewConfirmDelete = false;
+  render();
+  window.setTimeout(() => {
+    const node = document.getElementById('nb-form');
+    if (node) node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, 60);
+}
+
+function patchViewing(values) {
+  if (!viewingDraft) return;
+  Object.keys(values).forEach((key) => { viewingDraft[key] = values[key]; });
+  render();
+}
+
+function closeViewingForm() {
+  viewingDraft = null;
+  viewError = '';
+  viewConfirmDelete = false;
+  render();
+}
+
+function saveViewing() {
+  if (!viewingDraft) return;
+  if (!viewingDraft.clientId) {
+    viewError = 'اختار العميل الأول';
+    render();
+    return;
+  }
+  const record = Object.assign({}, viewingDraft);
+  if (viewingDraftIsNew) {
+    record.id = 'v-' + Date.now().toString(36);
+    viewings = [record].concat(viewings);
+  } else {
+    viewings = viewings.map((item) => (item.id === record.id ? record : item));
+  }
+  writeStore(VIEWS_KEY, viewings);
+  viewingDraft = null;
+  viewError = '';
+  say(viewingDraftIsNew ? 'المعاينة اتسجلت' : 'المعاينة اتعدلت');
+}
+
+function deleteViewing() {
+  if (!viewingDraft) return;
+  if (!viewConfirmDelete) {
+    viewConfirmDelete = true;
+    render();
+    return;
+  }
+  viewings = viewings.filter((item) => item.id !== viewingDraft.id);
+  writeStore(VIEWS_KEY, viewings);
+  viewingDraft = null;
+  viewConfirmDelete = false;
+  say('المعاينة اتمسحت');
+}
+
+/* ---------- تشغيل الصفقات ---------- */
+
+function openDealForm(deal, isNew) {
+  dealDraft = deal;
+  dealDraftIsNew = isNew;
+  dealError = '';
+  dealConfirmDelete = false;
+  render();
+  window.setTimeout(() => {
+    const node = document.getElementById('nb-form');
+    if (node) node.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, 60);
+}
+
+function patchDeal(values) {
+  if (!dealDraft) return;
+  Object.keys(values).forEach((key) => { dealDraft[key] = values[key]; });
+  render();
+}
+
+function closeDealForm() {
+  dealDraft = null;
+  dealError = '';
+  dealConfirmDelete = false;
+  render();
+}
+
+function saveDeal() {
+  if (!dealDraft) return;
+  if (!dealDraft.clientId) {
+    dealError = 'اختار العميل الأول';
+    render();
+    return;
+  }
+  const record = Object.assign({}, dealDraft, {
+    commission: String(num(dealDraft.commission) || ''),
+    collected: String(num(dealDraft.collected) || ''),
+    bookingValue: String(num(dealDraft.bookingValue) || '')
+  });
+  if (dealDraftIsNew) {
+    record.id = 'd-' + Date.now().toString(36);
+    deals = [record].concat(deals);
+  } else {
+    deals = deals.map((deal) => (deal.id === record.id ? record : deal));
+  }
+  writeStore(DEALS_KEY, deals);
+  dealDraft = null;
+  dealError = '';
+  say(dealDraftIsNew ? 'الصفقة اتسجلت' : 'الصفقة اتعدلت');
+}
+
+function deleteDeal() {
+  if (!dealDraft) return;
+  if (!dealConfirmDelete) {
+    dealConfirmDelete = true;
+    render();
+    return;
+  }
+  deals = deals.filter((deal) => deal.id !== dealDraft.id);
+  writeStore(DEALS_KEY, deals);
+  dealDraft = null;
+  dealConfirmDelete = false;
+  say('الصفقة اتمسحت');
+}
+
+function collectDeal(id) {
+  deals = deals.map((deal) => (deal.id === id
+    ? Object.assign({}, deal, { collected: String(num(deal.commission)), collectedAt: today() })
+    : deal));
+  writeStore(DEALS_KEY, deals);
+  say('تمام، العمولة اتحسبت محصلة');
+}
+
+function saveGoal() {
+  const amount = String(num(goalInput) || '');
+  goal = { amount: amount, month: monthKey() };
+  writeStore(GOAL_KEY, goal);
+  goalInput = amount;
+  say(amount ? 'الهدف اتحفظ' : 'الهدف اتشال');
+}
+
 /* ---------- الأحداث ---------- */
 
 document.addEventListener('click', (event) => {
@@ -1506,7 +2387,68 @@ document.addEventListener('click', (event) => {
   const action = target.dataset.action;
   const value = target.dataset.value;
 
-  if (action === 'tab') { tab = target.dataset.tab; render(); return; }
+  if (action === 'tab') { tab = target.dataset.tab; offerId = ''; render(); return; }
+  if (action === 'pick-date') {
+    const dateInput = document.getElementById(value);
+    if (dateInput && typeof dateInput.showPicker === 'function') {
+      try { dateInput.showPicker(); } catch (problem) { dateInput.focus(); dateInput.click(); }
+    } else if (dateInput) {
+      dateInput.focus();
+    }
+    return;
+  }
+  if (action === 'add-unit') { openUnitForm(newUnit(), true); return; }
+  if (action === 'unit-edit') {
+    const foundUnit = unitById(target.dataset.id);
+    if (foundUnit) openUnitForm(Object.assign({}, foundUnit), false);
+    return;
+  }
+  if (action === 'unit-cancel') { closeUnitForm(); return; }
+  if (action === 'unit-save') { saveUnit(); return; }
+  if (action === 'unit-delete') { deleteUnit(); return; }
+  if (action === 'unit-kind') { patchUnit({ kind: value }); return; }
+  if (action === 'unit-state') { patchUnit({ status: value }); return; }
+  if (action === 'unit-status') {
+    const quickUnit = unitById(target.dataset.id);
+    if (quickUnit) {
+      units = units.map((unit) => (unit.id === quickUnit.id ? Object.assign({}, unit, { status: value }) : unit));
+      writeStore(UNITS_KEY, units);
+      say('حالة الوحدة اتغيرت');
+    }
+    return;
+  }
+  if (action === 'add-viewing') { openViewingForm(Object.assign(newViewing(), target.dataset.id ? { clientId: target.dataset.id } : {}), true); return; }
+  if (action === 'view-edit') {
+    const foundView = viewings.filter((item) => item.id === target.dataset.id)[0];
+    if (foundView) openViewingForm(Object.assign({}, foundView), false);
+    return;
+  }
+  if (action === 'view-cancel') { closeViewingForm(); return; }
+  if (action === 'view-save') { saveViewing(); return; }
+  if (action === 'view-delete') { deleteViewing(); return; }
+  if (action === 'view-result') { patchViewing({ result: value }); return; }
+  if (action === 'view-date') { patchViewing({ date: value }); return; }
+  if (action === 'add-deal') { openDealForm(Object.assign(newDeal(), target.dataset.id ? { clientId: target.dataset.id } : {}), true); return; }
+  if (action === 'deal-edit') {
+    const foundDeal = deals.filter((deal) => deal.id === target.dataset.id)[0];
+    if (foundDeal) openDealForm(Object.assign({}, foundDeal), false);
+    return;
+  }
+  if (action === 'deal-cancel') { closeDealForm(); return; }
+  if (action === 'deal-save') { saveDeal(); return; }
+  if (action === 'deal-delete') { deleteDeal(); return; }
+  if (action === 'deal-collect') { collectDeal(target.dataset.id); return; }
+  if (action === 'deal-collected-today') { patchDeal({ collectedAt: value }); return; }
+  if (action === 'goal-save') { saveGoal(); return; }
+  if (action === 'priority') { patch({ priority: value }); return; }
+  if (action === 'offer-open') { offerId = target.dataset.id; render(); return; }
+  if (action === 'offer-close') { offerId = ''; render(); return; }
+  if (action === 'offer-pick') {
+    const pickClient = clientById(offerId);
+    offerId = '';
+    if (pickClient) openForm(Object.assign({}, pickClient), false);
+    return;
+  }
   if (action === 'add') { openForm(newClient(), true); return; }
   if (action === 'edit') {
     const found = clients.filter((client) => client.id === target.dataset.id)[0];
@@ -1561,6 +2503,23 @@ document.addEventListener('input', (event) => {
   if (field === 'import') { importText = value; importResult = null; importNote = ''; return; }
   if (field === 'restore') { restoreText = value; restoreStep = 0; restoreNote = ''; return; }
   if (field === 'sheet') { sheetInput = value; return; }
+  if (field === 'goal') { goalInput = value; return; }
+  if (field === 'offerDown' || field === 'offerYears') {
+    if (offerId) {
+      const offerTarget = clientById(offerId);
+      if (offerTarget) {
+        const nextTarget = Object.assign({}, offerTarget);
+        nextTarget[field] = value;
+        if (String(value) !== (field === 'offerDown' ? '15' : '7')) nextTarget.offerTouched = true;
+        clients = clients.map((client) => (client.id === nextTarget.id ? nextTarget : client));
+        writeStore(STORE_KEY, clients);
+      }
+      return;
+    }
+  }
+  if (unitDraft) { unitDraft[field] = value; return; }
+  if (viewingDraft) { viewingDraft[field] = value; return; }
+  if (dealDraft) { dealDraft[field] = value; return; }
   if (jobDraft) { jobDraft[field] = value; jobDirty = true; return; }
   if (!draft) return;
   draft[field] = value;
@@ -1569,6 +2528,14 @@ document.addEventListener('input', (event) => {
 
 document.addEventListener('change', (event) => {
   const target = event.target;
+  if (target.dataset && (target.dataset.field === 'offerDown' || target.dataset.field === 'offerYears') && offerId) {
+    render();
+    return;
+  }
+  if (target.classList && target.classList.contains('nb-datehidden')) {
+    render();
+    return;
+  }
   if (!target.dataset || !target.dataset.file) return;
   const file = target.files && target.files[0];
   if (!file) return;
@@ -1596,6 +2563,10 @@ document.addEventListener('change', (event) => {
 });
 
 window.addEventListener('storage', (event) => {
+  if (event.key === UNITS_KEY) { units = loadUnits(); render(); return; }
+  if (event.key === VIEWS_KEY) { viewings = loadViewings(); render(); return; }
+  if (event.key === DEALS_KEY) { deals = loadDeals(); render(); return; }
+  if (event.key === GOAL_KEY) { goal = loadGoal(); goalInput = goal.amount || ''; render(); return; }
   if (event.key === JOBS_KEY) {
     jobs = loadJobs();
     render();
