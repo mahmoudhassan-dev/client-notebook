@@ -1197,7 +1197,6 @@ body { background: var(--ds-page); }
     font-weight: 600;
     cursor: pointer;
 }
-.nb-calc-save[aria-disabled="true"] { opacity: 0.55; }
 .nb-calc-cta {
     display: flex;
     align-items: center;
